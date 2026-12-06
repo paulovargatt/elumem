@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- edge-to-edge, light bars; Compose draws everything on the B "ground" -->
+    <style name="Theme.Elumem" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/elumem_ground</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">@color/elumem_accent</item>
+    </style>
+
+    <!-- launch theme (core-splashscreen); before API 31 the static mark is shown -->
+    <style name="Theme.Elumem.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/elumem_ground</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>
+        <item name="windowSplashScreenAnimationDuration">900</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/elumem_ground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Elumem</item>
+    </style>
+</resources>

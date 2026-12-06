@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: the layers stack up (840 ms AVD) and the wordmark sits near the bottom -->
+    <style name="Theme.Elumem.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/elumem_ground</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/avd_splash_mark</item>
+        <item name="windowSplashScreenAnimationDuration">900</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/elumem_ground</item>
+        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>
+        <item name="postSplashScreenTheme">@style/Theme.Elumem</item>
+    </style>
+</resources>

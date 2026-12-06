@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="assistant_name">Elumem</string>
+    <string name="you">Você</string>
+
+    <string name="channel_replies">Respostas</string>
+    <string name="channel_replies_desc">Quando o Elumem responde</string>
+    <string name="channel_recording">Gravação</string>
+    <string name="channel_recording_desc">Enquanto uma nota de voz é gravada</string>
+    <string name="reply_action">Responder</string>
+
+    <string name="err_network">Sem conexão com o servidor. Verifique a internet e tente de novo.</string>
+    <string name="err_server">O servidor não respondeu como esperado. Tente de novo em instantes.</string>
+    <string name="err_session">Sua sessão expirou. Entre de novo.</string>
+
+    <string name="voice_no_words">Nenhuma fala foi reconhecida na gravação.</string>
+    <string name="voice_gap">[trecho não transcrito]</string>
+    <string name="voice_lost">Um trecho da gravação se perdeu.</string>
+    <plurals name="pending_images">
+        <item quantity="one">%d imagem</item>
+        <item quantity="many">%d imagens</item>
+        <item quantity="other">%d imagens</item>
+    </plurals>
+
+    <string name="share_title">Enviar para o Elumem</string>
+    <string name="share_note_hint">Adicionar uma nota (opcional)</string>
+    <string name="share_send">Enviar</string>
+    <string name="share_sending">Enviando…</string>
+    <string name="share_sent">Enviado para o Elumem</string>
+    <string name="share_nothing">Não há nada para enviar.</string>
+    <string name="share_signed_out">Entre no Elumem para poder compartilhar.</string>
+    <string name="share_open_app">Abrir o Elumem</string>
+    <string name="share_image_desc">Imagem compartilhada</string>
+</resources>

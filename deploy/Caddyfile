@@ -1,0 +1,22 @@
+# Elumem behind Caddy
+# ===================
+# Automatic HTTPS for the domain in ELUMEM_DOMAIN (.env), compression, and
+# a proxy to the server on the shared loopback. flush_interval -1 streams
+# replies and the WebSocket at once. Caddy sets X-Forwarded-For from the
+# client's address and ignores one the client sent (no trusted proxies),
+# which Cloud.ip and the /api/code rate limit rely on.
+
+{$ELUMEM_DOMAIN} {
+	encode zstd gzip
+
+	# optional: only these addresses reach the admin page and its API
+	# @admin {
+	# 	path /admin* /api/admin/*
+	# 	not remote_ip 203.0.113.7/32
+	# }
+	# respond @admin 404
+
+	reverse_proxy 127.0.0.1:8788 {
+		flush_interval -1
+	}
+}

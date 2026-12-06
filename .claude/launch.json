@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "elumem-server",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "$env:UNII_ADMIN='paulo'; $env:UNII_DIR='C:/Users/Paulo/.elumem-dev'; & 'C:/Users/Paulo/.bun/bin/bun.exe' Server.ts"],
+      "port": 8788
+    }
+  ]
+}

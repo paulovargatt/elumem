@@ -1,0 +1,1919 @@
+<!doctype html>
+<!--
+Admin
+=====
+The admin's single page (Admin.ts serves it at /admin, no-store): one file,
+inline CSS and JS, no build, no font or CDN fetched. It asks /api/admin/me
+first; 401 shows the code sign-in (POST /api/code with web:true sets the
+cookie, which also opens the chat at /), 403 says the account is not an
+admin. Signed in: five sections by hash (#visao #usuarios #provedor
+#modelos #push), a left rail on desktop and a tab bar under 760 px, and
+drawers for a user and the history. Every call goes through api(), which
+posts JSON (the server's CSRF guard wants it) and toasts an {error}.
+Secrets never come back whole: key inputs are write-only and the page
+shows the server's hint. Money arrives in micro-USD; costs are list-price
+estimates and limits approximate, and the page says so. ?mock=1 swaps the
+API for sample data (visual checks only; nothing is sent).
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#F6F6F3">
+<title>Painel · Elumem</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%233D4BF5'/%3E%3Ccircle cx='12' cy='11.5' r='3.6' fill='%23fff' opacity='.5'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #F6F6F3; --surface: #FFFFFF; --well: #F1F1ED; --line: rgba(17,24,39,.08); --line-2: rgba(17,24,39,.14);
+  --text: #111827; --muted: #5B6170; --soft: #9297A3;
+  --accent: #3D4BF5; --accent-ink: #2F3BD1; --accent-soft: rgba(61,75,245,.08); --accent-line: rgba(61,75,245,.28);
+  --jade: #0F9F6E; --jade-ink: #0A7A54; --amber: #B45309; --danger: #D93636; --danger-ink: #B42323;
+  --t-in: #3D4BF5; --t-cw: #7C86F8; --t-cr: #B3B9FB; --t-out: #1C2596;
+  --r1: 10px; --r2: 14px; --r3: 20px;
+  --sh: 0 1px 2px rgba(17,24,39,.04), 0 8px 24px -12px rgba(17,24,39,.12);
+  --sh-lg: 0 1px 2px rgba(17,24,39,.05), 0 28px 56px -20px rgba(17,24,39,.28);
+  --font: "Manrope", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", "Cascadia Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(.2,.7,.2,1);
+  --top: 64px;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 450 14px/1.5 var(--font); letter-spacing: -.005em; -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01"; }
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+a { color: var(--accent-ink); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 3px; }
+h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
+.num, td, .kpi-v, .meter-t { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--mono); font-size: .92em; letter-spacing: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* the mark: a lit orb, a breathing halo, a memory node in orbit */
+.orb { --s: 28px; position: relative; width: var(--s); height: var(--s); flex: none; display: inline-block; }
+.orb-core { position: absolute; inset: 19%; border-radius: 50%; background: var(--accent);
+  box-shadow: inset -2px -3px 5px rgba(12,18,90,.38), inset 1px 2px 3px rgba(255,255,255,.22), 0 3px 10px -2px rgba(61,75,245,.55); }
+.orb-core::after { content: ""; position: absolute; left: 20%; top: 16%; width: 34%; height: 28%; border-radius: 50%; background: #fff; opacity: .6; filter: blur(.7px); transform: rotate(-24deg); }
+.orb-halo { position: absolute; inset: 19%; border-radius: 50%; border: 1.5px solid var(--accent); opacity: 0; animation: halo 3.6s var(--ease) infinite; }
+.orb-halo + .orb-halo { animation-delay: 1.8s; }
+.orb-ring { position: absolute; inset: 0; border-radius: 50%; border: 1px solid rgba(61,75,245,.2); animation: spin 14s linear infinite; }
+.orb-ring i { position: absolute; top: -2.5px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+.orb.lg { --s: 88px; }
+.orb.lg .orb-core { box-shadow: inset -7px -9px 14px rgba(12,18,90,.36), inset 4px 5px 8px rgba(255,255,255,.2), 0 18px 36px -10px rgba(61,75,245,.55); }
+.orb.lg .orb-halo { border-width: 2px; }
+.orb.lg .orb-ring i { top: -4px; width: 8px; height: 8px; margin-left: -4px; box-shadow: 0 0 0 3px var(--surface); }
+.orb.lg .orb-ring::before { content: ""; position: absolute; inset: -14px; border-radius: 50%; border: 1px dashed rgba(61,75,245,.14); }
+@keyframes halo { 0% { transform: scale(1); opacity: .5; } 75%, 100% { transform: scale(1.85); opacity: 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none !important; }
+.word { font-weight: 800; font-size: 19px; letter-spacing: -.045em; line-height: 1; }
+.word b { color: var(--accent); font-weight: 800; }
+.brand-sub { padding-left: 11px; margin-left: 1px; border-left: 1px solid var(--line-2); color: var(--muted); font-weight: 600; font-size: 13px; }
+
+/* top bar */
+.top { position: sticky; top: 0; z-index: 30; height: var(--top); display: flex; align-items: center; gap: 12px; padding: 0 24px;
+  background: rgba(246,246,243,.78); backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4); border-bottom: 1px solid var(--line); }
+.top .grow { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); color: var(--text); font-weight: 600; font-size: 13px; white-space: nowrap; box-shadow: 0 1px 2px rgba(17,24,39,.04); }
+.pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--jade); box-shadow: 0 0 0 3px rgba(15,159,110,.14); }
+.pill.warn .dot { background: var(--amber); box-shadow: 0 0 0 3px rgba(180,83,9,.14); }
+.pill.bad .dot { background: var(--danger); box-shadow: 0 0 0 3px rgba(217,54,54,.14); }
+.pill small { color: var(--muted); font-weight: 500; font-size: 13px; }
+.mock { white-space: nowrap; font-size: 12px; font-weight: 700; color: var(--amber); border: 1px dashed rgba(180,83,9,.4); border-radius: 99px; padding: 3px 10px; }
+.me { position: relative; }
+.me-btn { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px 0 4px; border-radius: 99px; border: 1px solid transparent; background: none; cursor: pointer; }
+.me-btn:hover { background: var(--surface); border-color: var(--line); }
+.menu { position: absolute; right: 0; top: 46px; min-width: 220px; padding: 6px; border-radius: var(--r2); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--sh-lg); display: none; }
+.menu.on { display: block; animation: pop .16s var(--ease); }
+.menu .who { padding: 10px 12px 12px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.menu .who b { display: block; }
+.menu .who small { color: var(--muted); }
+.menu a, .menu button { display: flex; width: 100%; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font-weight: 550; text-decoration: none; }
+.menu a:hover, .menu button:hover { background: var(--well); }
+@keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+
+/* shell */
+.shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); max-width: 1440px; margin: 0 auto; }
+.rail { position: sticky; top: var(--top); height: calc(100vh - var(--top)); padding: 24px 14px; display: flex; flex-direction: column; gap: 2px; }
+.nav { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: var(--r1); color: var(--muted); font-weight: 600; text-decoration: none !important; transition: background .18s var(--ease), color .18s var(--ease); }
+.nav:hover { background: rgba(17,24,39,.04); color: var(--text); }
+.nav[aria-current="page"] { background: var(--surface); color: var(--accent-ink); box-shadow: var(--sh); }
+.nav kbd { margin-left: auto; font: 600 11px var(--mono); color: var(--soft); opacity: 0; transition: opacity .18s; }
+.nav:hover kbd { opacity: 1; }
+.rail .foot { margin-top: auto; display: grid; gap: 2px; padding-top: 16px; border-top: 1px solid var(--line); }
+.rail .hint { padding: 10px 12px 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.rail .hint kbd, .kbd { font: 600 11px var(--mono); padding: 1px 5px; border-radius: 5px; background: var(--surface); border: 1px solid var(--line); color: var(--text); }
+main { min-width: 0; padding: 36px 40px 96px; max-width: 1180px; }
+.tabbar { display: none; }
+
+/* page head */
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; margin-bottom: 28px; }
+.head h1 { font-size: 28px; font-weight: 750; line-height: 1.15; letter-spacing: -.03em; }
+.head p { margin: 6px 0 0; color: var(--muted); max-width: 620px; }
+.head .acts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+/* surfaces */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); box-shadow: var(--sh); padding: 24px; min-width: 0; }
+main > * + * { margin-top: 20px; }
+main > .head + * { margin-top: 0; }
+.card h2 { font-size: 16px; font-weight: 700; }
+.card .ch { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.card .ch p, .lead { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.grid { display: grid; gap: 20px; }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.g12 { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.foot-note { margin-top: 18px; color: var(--muted); font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
+
+/* KPIs */
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.kpi { position: relative; padding: 20px 22px 16px; overflow: hidden; }
+.kpi-l { color: var(--muted); font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.kpi-v { font-size: 28px; font-weight: 750; letter-spacing: -.035em; margin-top: 8px; line-height: 1.1; white-space: nowrap; }
+.kpi-s { color: var(--muted); font-size: 12.5px; margin-top: 4px; min-height: 19px; }
+.kpi-s b { color: var(--text); font-weight: 650; }
+.spark { display: block; width: 100%; height: 38px; margin-top: 12px; overflow: visible; }
+
+/* buttons and fields */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 16px; border-radius: var(--r1); border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-weight: 650; cursor: pointer; white-space: nowrap; text-decoration: none !important;
+  box-shadow: 0 1px 2px rgba(17,24,39,.05); transition: transform .15s var(--ease), background .15s, border-color .15s, box-shadow .15s; }
+.btn:hover { border-color: rgba(17,24,39,.24); }
+.btn:active { transform: translateY(1px); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(17,24,39,.12), inset 0 1px 0 rgba(255,255,255,.16); }
+.btn.primary:hover { background: var(--accent-ink); border-color: var(--accent-ink); }
+.btn.ghost { border-color: transparent; background: none; box-shadow: none; color: var(--muted); }
+.btn.ghost:hover { background: rgba(17,24,39,.05); color: var(--text); }
+.btn.danger { color: var(--danger-ink); border-color: rgba(217,54,54,.32); }
+.btn.danger:hover { background: rgba(217,54,54,.06); border-color: var(--danger); }
+.btn.solid-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.sm { height: 32px; padding: 0 12px; font-size: 13px; border-radius: 9px; }
+.btn.icon { width: 38px; padding: 0; }
+.btn[disabled] { opacity: .45; pointer-events: none; }
+.btn.busy { pointer-events: none; opacity: .7; }
+.field { display: grid; gap: 6px; }
+.field > span { font-weight: 650; font-size: 13px; }
+.field > small { color: var(--muted); font-size: 12.5px; }
+.in { width: 100%; height: 40px; padding: 0 12px; border-radius: var(--r1); border: 1px solid var(--line-2); background: var(--surface); outline: none; transition: border-color .15s, box-shadow .15s; }
+textarea.in { height: auto; min-height: 76px; padding: 10px 12px; resize: vertical; line-height: 1.5; }
+select.in { appearance: none; padding-right: 34px; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%235B6170' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center; cursor: pointer; }
+.in:hover { border-color: rgba(17,24,39,.24); }
+.in:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(61,75,245,.12); }
+.in::placeholder { color: var(--soft); }
+.money-in { position: relative; }
+.money-in .in { padding-left: 40px; }
+.money-in::before { content: "US$"; position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); font-weight: 600; font-size: 13px; pointer-events: none; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.row.end { justify-content: flex-end; }
+.stack { display: grid; gap: 16px; }
+
+/* segmented control and switch */
+.seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 11px; background: var(--well); border: 1px solid var(--line); }
+.seg button { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-weight: 650; font-size: 13px; cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
+.seg button[aria-pressed="true"], .seg button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(17,24,39,.08), 0 0 0 1px var(--line); }
+.switch { position: relative; width: 44px; height: 26px; flex: none; border-radius: 99px; border: 0; background: rgba(17,24,39,.16); cursor: pointer; transition: background .2s var(--ease); }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(17,24,39,.25); transition: transform .2s var(--ease); }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"]::after { transform: translateX(18px); }
+
+/* chips, avatars, meters */
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 99px; font-size: 12px; font-weight: 700; white-space: nowrap; background: rgba(17,24,39,.05); color: var(--muted); }
+.chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.chip.ok { background: rgba(15,159,110,.1); color: var(--jade-ink); }
+.chip.bad { background: rgba(217,54,54,.09); color: var(--danger-ink); }
+.chip.warn { background: rgba(180,83,9,.09); color: var(--amber); }
+.chip.acc { background: var(--accent-soft); color: var(--accent-ink); }
+.chip.plain::before { display: none; }
+.badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 700; background: var(--well); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.badge.acc { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-line); }
+.badge.ok { background: rgba(15,159,110,.08); color: var(--jade-ink); border-color: rgba(15,159,110,.25); }
+.av { --h: 210; width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 750; font-size: 13px; letter-spacing: 0;
+  background: hsl(var(--h) 62% 92%); color: hsl(var(--h) 48% 28%); box-shadow: inset 0 0 0 1px hsl(var(--h) 40% 80% / .6); }
+.av.sm { width: 28px; height: 28px; font-size: 11px; }
+.av.lg { width: 56px; height: 56px; font-size: 19px; }
+.meter { display: block; height: 6px; border-radius: 99px; background: rgba(17,24,39,.07); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width .5s var(--ease); }
+.meter.warn i { background: var(--amber); }
+.meter.bad i { background: var(--danger); }
+.meter-t { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+.meter-t b { color: var(--text); font-weight: 650; }
+
+/* chart */
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart svg:focus-visible { outline-offset: 6px; }
+.chart .gl { stroke: rgba(17,24,39,.07); }
+.chart .ax { fill: var(--muted); font-size: 11px; font-family: var(--font); font-variant-numeric: tabular-nums; }
+.chart .col { transition: opacity .15s; }
+.chart.hov .col { opacity: .35; }
+.chart.hov .col.on { opacity: 1; }
+.tip { position: absolute; z-index: 5; pointer-events: none; min-width: 180px; padding: 10px 12px; border-radius: 12px; background: var(--text); color: #fff; font-size: 12.5px; box-shadow: var(--sh-lg); opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; }
+.tip.on { opacity: 1; transform: none; }
+.tip b { display: block; margin-bottom: 6px; font-size: 13px; }
+.tip div { display: flex; align-items: center; gap: 8px; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.tip div span { display: flex; align-items: center; gap: 7px; color: rgba(255,255,255,.78); }
+.sw { width: 9px; height: 9px; border-radius: 3px; flex: none; display: inline-block; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+
+/* lists and tables */
+.list { padding: 6px; }
+.lrow { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; }
+.lrow + .lrow { border-top: 1px solid var(--line); }
+.lrow .meter { margin-top: 7px; }
+.lrow b { font-weight: 650; }
+.lrow .r { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+.lrow .r small { display: block; color: var(--muted); font-weight: 500; font-size: 12px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.tbl th { text-align: left; color: var(--muted); font-weight: 650; font-size: 12px; padding: 0 12px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl td { padding: 13px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl .n { text-align: right; }
+.tbl-wrap { overflow-x: auto; margin: 0 -12px; }
+.empty { padding: 32px 16px; text-align: center; color: var(--muted); }
+.empty b { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
+
+/* users */
+.tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 20px 0 14px; }
+.search { position: relative; flex: 1 1 240px; max-width: 360px; }
+.search .in { padding-left: 38px; }
+.search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.search kbd { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); }
+.filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.filters button { height: 32px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line-2); background: var(--surface); color: var(--muted); font-weight: 650; font-size: 13px; cursor: pointer; }
+.filters button[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: #fff; }
+.filters button small { opacity: .7; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.users { padding: 6px; }
+.uhead, .urow { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.1fr) minmax(0, 1.5fr) 110px 20px; gap: 20px; align-items: center; padding: 12px 16px; }
+.uhead { padding-top: 10px; padding-bottom: 10px; color: var(--muted); font-size: 12px; font-weight: 650; }
+.urow { width: 100%; border: 0; background: none; text-align: left; border-radius: 12px; cursor: pointer; transition: background .15s; }
+.urow:hover { background: var(--well); }
+.urow + .urow { box-shadow: 0 -1px 0 var(--line); }
+.urow:hover + .urow, .urow:hover { box-shadow: none; }
+.who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.who > span { min-width: 0; display: grid; }
+.who b, .who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who b { font-weight: 700; }
+.who small { color: var(--muted); font-size: 12.5px; }
+.urow .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.urow .seen { color: var(--muted); font-size: 13px; }
+.urow > svg { color: var(--soft); }
+.deflim { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: space-between; padding: 18px 22px; }
+.deflim .lbl { display: flex; align-items: center; gap: 14px; }
+.deflim .ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); }
+.deflim b { font-size: 15px; }
+.deflim small { display: block; color: var(--muted); font-size: 12.5px; }
+
+/* provider */
+.modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.mode { position: relative; display: grid; gap: 6px; padding: 20px 20px 18px 54px; border-radius: 16px; border: 1.5px solid var(--line-2); background: var(--surface); text-align: left; cursor: pointer; transition: border-color .18s, box-shadow .18s, background .18s; }
+.mode:hover { border-color: rgba(17,24,39,.28); }
+.mode::before { content: ""; position: absolute; left: 20px; top: 21px; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--line-2); background: var(--surface); transition: border .18s; }
+.mode[aria-checked="true"] { border-color: var(--accent); background: rgba(61,75,245,.03); box-shadow: 0 0 0 4px rgba(61,75,245,.1); }
+.mode[aria-checked="true"]::before { border: 6px solid var(--accent); }
+.mode b { font-size: 16px; font-weight: 750; }
+.mode span { color: var(--muted); font-size: 13px; }
+.mode .row { margin-top: 6px; }
+.keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.key { display: flex; flex-direction: column; gap: 14px; }
+.key .kt { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.key .hint { height: 40px; display: flex; align-items: center; padding: 0 12px; border-radius: var(--r1); background: var(--well); border: 1px dashed var(--line-2); font-family: var(--mono); font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key .hint.none { font-family: var(--font); color: var(--muted); }
+.key .row { margin-top: auto; }
+.key form { display: grid; gap: 10px; }
+.test { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 16px 0; }
+.test + .test { border-top: 1px solid var(--line); }
+.test b { font-weight: 700; }
+.res { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.res.ok { color: var(--jade-ink); }
+.res.bad { color: var(--danger-ink); }
+.res .mono { color: var(--muted); }
+.opt { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 16px 0; }
+.opt + .opt { border-top: 1px solid var(--line); }
+.opt b { display: block; font-weight: 700; }
+.opt span { color: var(--muted); font-size: 13px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 18px 24px; margin: 0; }
+.facts dt { color: var(--muted); font-size: 12px; font-weight: 650; }
+.facts dd { margin: 4px 0 0; font-size: 18px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+.facts dd.s { font-size: 14px; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+.facts .wide { grid-column: span 2; min-width: 0; }
+.radios { display: grid; gap: 8px; }
+.radio { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-2); cursor: pointer; transition: border-color .15s, background .15s; }
+.radio:hover { border-color: rgba(17,24,39,.24); }
+.radio:has(input:checked) { border-color: var(--accent); background: rgba(61,75,245,.03); }
+.radio input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.radio b { font-weight: 650; display: block; }
+.radio small { color: var(--muted); font-size: 12.5px; }
+.radio .p { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+
+/* models */
+.models { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.mcard { position: relative; display: grid; gap: 4px; padding: 18px; border-radius: 16px; border: 1.5px solid var(--line-2); cursor: pointer; transition: border-color .18s, box-shadow .18s, background .18s; }
+.mcard:hover { border-color: rgba(17,24,39,.28); }
+.mcard:has(input:checked) { border-color: var(--accent); background: rgba(61,75,245,.03); box-shadow: 0 0 0 4px rgba(61,75,245,.08); }
+.mcard input { position: absolute; right: 16px; top: 16px; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.mcard b { font-size: 16px; font-weight: 750; }
+.mcard span { color: var(--muted); font-size: 13px; padding-right: 20px; }
+.mcard dl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.mcard dt { color: var(--muted); }
+.mcard dd { margin: 0; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+.picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+
+/* push */
+.drops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.drop { position: relative; display: grid; justify-items: center; gap: 6px; padding: 28px 20px; border-radius: 16px; border: 1.5px dashed var(--line-2); background: var(--well); text-align: center; cursor: pointer; transition: border-color .18s, background .18s; }
+.drop:hover, .drop.over { border-color: var(--accent); background: rgba(61,75,245,.04); }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.drop .ico { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); color: var(--accent-ink); box-shadow: var(--sh); margin-bottom: 6px; }
+.drop b { font-weight: 700; }
+.drop small { color: var(--muted); font-size: 12.5px; }
+.drop.done .ico { color: var(--jade-ink); }
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 14px; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 14px; align-items: baseline; color: var(--muted); line-height: 26px; }
+.steps li::before { content: counter(s); width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); font-weight: 750; font-size: 12.5px; }
+.steps b { color: var(--text); font-weight: 650; }
+.problems { margin: 16px 0 0; padding: 12px 14px; border-radius: 12px; background: rgba(180,83,9,.07); color: var(--amber); font-size: 13px; display: grid; gap: 4px; }
+
+/* drawers, modals, toasts */
+.scrim { position: fixed; inset: 0; z-index: 40; background: rgba(17,24,39,.26); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); animation: fade .2s var(--ease); }
+.drawer { position: fixed; z-index: 41; top: 0; right: 0; bottom: 0; width: min(580px, 100vw); background: var(--bg); box-shadow: var(--sh-lg); display: flex; flex-direction: column; animation: slide .26s var(--ease); outline: none; }
+.drawer.closing { animation: slide-out .2s var(--ease) forwards; }
+.scrim.closing { animation: fade .2s var(--ease) reverse forwards; }
+.dh { display: flex; align-items: center; gap: 14px; padding: 18px 20px 18px 24px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.dh .t { flex: 1; min-width: 0; }
+.dh h2 { font-size: 20px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dh small { color: var(--muted); }
+.db { flex: 1; overflow-y: auto; padding: 20px 24px 40px; display: grid; gap: 16px; align-content: start; }
+.db .card { padding: 20px; border-radius: 16px; }
+.db h3 { font-size: 14px; font-weight: 750; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.big { font-size: 30px; font-weight: 750; letter-spacing: -.035em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.trow { display: grid; grid-template-columns: 120px minmax(0, 1fr) 70px; gap: 12px; align-items: center; font-size: 13px; padding: 5px 0; }
+.trow span:first-child { white-space: nowrap; display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; }
+.trow .meter { height: 8px; }
+.trow b { text-align: right; font-variant-numeric: tabular-nums; font-weight: 650; }
+.kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; font-size: 13px; }
+.kv span { color: var(--muted); }
+.kv b { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+.sess { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 0; }
+.sess + .sess { border-top: 1px solid var(--line); }
+.sess .ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--well); color: var(--muted); }
+.sess b { display: block; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sess small { color: var(--muted); font-size: 12.5px; }
+.act { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
+.act + .act { border-top: 1px solid var(--line); }
+.act b { display: block; font-weight: 650; }
+.act small { color: var(--muted); font-size: 12.5px; }
+.danger-zone { border-color: rgba(217,54,54,.22) !important; }
+.danger-zone h3 { color: var(--danger-ink); }
+.log { display: grid; }
+.log .e { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 14px; padding: 12px 0; position: relative; }
+.log .e::before { content: ""; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.log .e + .e { border-top: 1px solid var(--line); }
+.log .e small { color: var(--muted); font-size: 12.5px; }
+.modal-wrap { position: fixed; inset: 0; z-index: 51; display: grid; place-items: center; padding: 20px; pointer-events: none; }
+.modal { pointer-events: auto; width: min(480px, 100%); max-height: calc(100vh - 40px); overflow: auto; background: var(--surface); border-radius: 22px; box-shadow: var(--sh-lg); padding: 28px; animation: rise .22s var(--ease); outline: none; }
+.modal h2 { font-size: 20px; font-weight: 750; }
+.modal > p { color: var(--muted); margin: 8px 0 20px; }
+.modal .row.end { margin-top: 24px; }
+.scrim.over { z-index: 50; }
+.codebox { display: grid; place-items: center; gap: 8px; padding: 24px 16px 20px; margin: 4px 0 16px; border-radius: 16px; background: var(--well); border: 1px solid var(--line); }
+.codebox .code { font: 700 38px/1 var(--mono); letter-spacing: .08em; color: var(--text); user-select: all; }
+.codebox small { color: var(--muted); }
+.msg { padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line-2); color: var(--text); font-size: 13.5px; }
+#toasts { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: grid; gap: 8px; justify-items: end; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: min(420px, calc(100vw - 40px)); padding: 12px 16px 12px 14px; border-radius: 14px; background: var(--text); color: #fff; font-weight: 550; box-shadow: var(--sh-lg); animation: rise .22s var(--ease); }
+.toast svg { color: #7EE2B8; }
+.toast.bad svg { color: #FF9B9B; }
+.toast.out { animation: fade .2s reverse forwards; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes slide { from { transform: translateX(32px); opacity: 0; } }
+@keyframes slide-out { to { transform: translateX(32px); opacity: 0; } }
+@keyframes rise { from { transform: translateY(10px) scale(.98); opacity: 0; } }
+
+/* skeleton */
+.sk { border-radius: 10px; background: rgba(17,24,39,.06); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .45; } }
+
+/* gate (sign-in) */
+main.gate { max-width: none; }
+.gate { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.gate .card { width: min(420px, 100%); padding: 40px 36px 32px; text-align: center; border-radius: 26px; }
+.gate .orb { margin: 6px auto 26px; display: block; }
+.gate .word { display: block; font-size: 15px; color: var(--accent-ink); margin-bottom: 10px; letter-spacing: -.03em; }
+.gate h1 { font-size: 24px; font-weight: 750; letter-spacing: -.03em; }
+.gate p { color: var(--muted); margin: 8px 0 24px; }
+.gate .codein { height: 60px; text-align: center; font: 700 26px var(--mono); letter-spacing: .16em; border-radius: 14px; }
+.gate .btn { width: 100%; height: 46px; margin-top: 14px; font-size: 15px; }
+.gate .err { min-height: 20px; margin-top: 12px; color: var(--danger-ink); font-size: 13px; font-weight: 600; }
+.gate .fine { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.gate .brand { justify-content: center; margin-bottom: 30px; }
+
+/* responsive */
+@media (max-width: 1180px) {
+  .keys { grid-template-columns: minmax(0, 1fr); }
+  .key { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
+  .key > div:first-child, .key form { grid-column: 1 / -1; }
+  .key .row { margin: 0; justify-content: flex-end; }
+}
+@media (max-width: 1023px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g12 { grid-template-columns: minmax(0, 1fr); }
+  .uhead, .urow { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.3fr) 20px; }
+  .uhead .seen, .urow .seen { display: none; }
+  .models, .picks { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 759px) {
+  :root { --top: 58px; }
+  .top { padding: 0 16px; gap: 8px; }
+  .brand-sub, .top .chat-link span, .pill small, .mock, .hide-s { display: none; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .rail { display: none; }
+  main { padding: 22px 16px calc(96px + env(safe-area-inset-bottom)); }
+  .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    background: rgba(255,255,255,.86); backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4); border-top: 1px solid var(--line); }
+  .tabbar a { display: grid; justify-items: center; gap: 3px; padding: 7px 0 5px; border-radius: 12px; color: var(--muted); font-size: 11px; font-weight: 650; text-decoration: none !important; }
+  .tabbar a[aria-current="page"] { color: var(--accent-ink); background: var(--accent-soft); }
+  .head { margin-bottom: 20px; }
+  .head h1 { font-size: 24px; }
+  .card { padding: 18px; border-radius: 18px; }
+  .kpis { gap: 10px; }
+  .kpi { padding: 16px 16px 12px; }
+  .kpi-v { font-size: 22px; }
+  .g2, .modes, .drops { grid-template-columns: minmax(0, 1fr); }
+  .key { display: flex; align-items: stretch; }
+  .uhead { display: none; }
+  .urow { grid-template-columns: minmax(0, 1fr) 16px; gap: 10px 12px; padding: 14px 12px; }
+  .urow .chips { grid-column: 1; grid-row: 2; padding-left: 48px; }
+  .urow .use { grid-column: 1; grid-row: 3; padding-left: 48px; }
+  .urow > svg { grid-column: 2; grid-row: 1; }
+  .search { max-width: none; flex-basis: 100%; }
+  .db { padding: 16px 16px 40px; }
+  .trow { grid-template-columns: 126px minmax(0, 1fr) 64px; gap: 10px; }
+  #toasts { left: 16px; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); justify-items: stretch; }
+  .test { grid-template-columns: minmax(0, 1fr); }
+  .opt { flex-direction: column; gap: 10px; }
+  .deflim { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  .orb-halo { display: none; }
+}
+@media (forced-colors: active) {
+  .orb-core, .meter i, .sw { forced-color-adjust: none; }
+}
+</style>
+</head>
+<body>
+<div id="app" aria-busy="true"></div>
+<div id="layer"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script type="module">
+// State and helpers
+// =================
+
+const Q    = new URLSearchParams(location.search);
+const MOCK = Q.has("mock");
+const app  = document.getElementById("app");
+const layer = document.getElementById("layer");
+
+const S = { me: null, settings: null, overview: null, users: null, detail: null, period: "month", days: 30, chart: "custo", filter: "todos", q: "", push: null, credit: null, fx: null, tests: load_tests() };
+let NAV = 0;
+
+const SECTIONS = [
+  ["visao",    "Visão geral",       "chart", "v", "Visão"],
+  ["usuarios", "Usuários",          "users", "u", "Usuários"],
+  ["provedor", "Provedor e chaves", "key",   "p", "Provedor"],
+  ["modelos",  "Modelos",           "cube",  "m", "Modelos"],
+  ["push",     "Push",              "bell",  "n", "Push"],
+];
+
+const KINDS  = { chat: "Chat", compactor: "Resumos", import: "Importação", agent: "Agentes", voice: "Voz", computer: "Computador" };
+const TOKS   = [["input", "Entrada", "var(--t-in)"], ["cache_write", "Escrita de cache", "var(--t-cw)"], ["cache_read", "Leitura de cache", "var(--t-cr)"], ["output", "Saída", "var(--t-out)"]];
+const EFFORTS = [["low", "Baixo"], ["medium", "Médio"], ["high", "Alto"], ["xhigh", "Muito alto"], ["max", "Máximo"]];
+const SPEEDS = { slow: "Normal", fast: "Rápido (preço 2x)" };
+
+// Price.ts list rates (USD per million tokens) and speeds; the API sends none
+const MODELS = {
+  "opus-5.5":   { name: "Opus 5.5",   id: "claude-opus-5-5",   slug: "anthropic/claude-opus-5.5",   speeds: ["slow", "fast"], rate: [4, 5, 0.2, 20],          blurb: "O mais capaz. Para raciocínio longo e tarefas difíceis." },
+  "sonnet-5.5": { name: "Sonnet 5.5", id: "claude-sonnet-5-5", slug: "anthropic/claude-sonnet-5.5", speeds: ["slow"],         rate: [2, 2.5, 0.1, 10],         blurb: "Equilíbrio entre qualidade, velocidade e custo." },
+  "haiku-5.5":  { name: "Haiku 5.5",  id: "claude-haiku-5-5",  slug: "anthropic/claude-haiku-5.5",  speeds: ["slow"],         rate: [0.1, 0.125, 0.01, 0.5],   blurb: "Rápido e barato. Ótimo para resumos." },
+};
+
+// Price.ts MINUTES (USD per minute), by transcriber
+const VOICES = {
+  "auto": ["Automático", "Usa OpenRouter se houver chave; senão OpenAI; senão desliga.", null],
+  "openrouter:openai/gpt-transcribe": ["OpenRouter · gpt-transcribe", "Melhor qualidade em português.", 0.0045],
+  "openrouter:openai/whisper-large-v3-turbo": ["OpenRouter · Whisper turbo", "O mais barato.", 0.0002],
+  "openrouter:openai/whisper-large-v3": ["OpenRouter · Whisper large v3", "Whisper completo.", 0.00045],
+  "openrouter:openai/whisper-1": ["OpenRouter · Whisper 1", "Modelo antigo da OpenAI.", 0.006],
+  "openai:gpt-transcribe": ["OpenAI direto · gpt-transcribe", "Precisa da chave OpenAI.", 0.0045],
+  "off": ["Desligada", "O app usa o ditado do teclado do celular.", null],
+};
+
+const F = {
+  usd:  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  usd3: new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 3 }),
+  usd4: new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD", minimumFractionDigits: 4, maximumFractionDigits: 4 }),
+  brl:  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }),
+  int:  new Intl.NumberFormat("pt-BR"),
+  cmp:  new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 }),
+  pct:  new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 0 }),
+  dt:   new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium", timeStyle: "short" }),
+  d:    new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium" }),
+  day:  new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", timeZone: "UTC" }),
+  wday: new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "short", timeZone: "UTC" }),
+  rel:  new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto", style: "short" }),
+};
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const $ = (s, el = document) => el.querySelector(s);
+const sum = (xs) => xs.reduce((a, b) => a + (b || 0), 0);
+
+// micro-USD as US$ (4 decimals under a cent), with R$ beside when asked
+function money(micros, fx) {
+  const usd = (micros || 0) / 1e6;
+  const out = (usd > 0 && usd < 0.01 ? F.usd4 : F.usd).format(usd);
+  return fx && S.fx ? out + " · " + F.brl.format(usd * S.fx) : out;
+}
+const brl = (micros) => (S.fx ? F.brl.format(((micros || 0) / 1e6) * S.fx) : "");
+const tokens = (n) => F.cmp.format(n || 0);
+const daylabel = (d) => F.day.format(new Date(d + "T12:00:00Z")).replace(".", "");
+
+function ago(ms) {
+  if (!ms) {
+    return "nunca";
+  }
+  const s = (ms - Date.now()) / 1000;
+  const units = [[60, "second"], [3600, "minute"], [86400, "hour"], [604800, "day"], [2629800, "week"], [31557600, "month"], [Infinity, "year"]];
+  const div = { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2629800, year: 31557600 };
+  const [, unit] = units.find(([lim]) => Math.abs(s) < lim);
+  return Math.abs(s) < 45 ? "agora" : F.rel.format(Math.round(s / div[unit]), unit);
+}
+
+const limited = (l) => l !== null && l !== undefined && l >= 0;
+const display = (u) => u.name || u.login;
+const initials = (u) => (display(u).replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?").toUpperCase();
+
+// a pastel per login, from hues that are not purple
+function avatar(u, size = "") {
+  const hues = [205, 190, 172, 150, 120, 88, 42, 28, 12, 350, 225];
+  let h = 0;
+  for (const c of u.login || "") {
+    h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  }
+  return `<span class="av ${size}" style="--h:${hues[h % hues.length]}" aria-hidden="true">${esc(initials(u))}</span>`;
+}
+
+const ICONS = {
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5"/><path d="M15.5 4.8a3.3 3.3 0 0 1 0 6.4M18 14.8c2 .7 3.2 2.5 3.5 5.2"/>',
+  key:   '<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5l2.5 2.5M14.5 8.5l2 2"/>',
+  cube:  '<path d="M12 2.8 20.5 7.5v9L12 21.2 3.5 16.5v-9z"/><path d="M3.5 7.5 12 12.2l8.5-4.7M12 12.2v9"/>',
+  bell:  '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21h4"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  plus:  '<path d="M12 5v14M5 12h14"/>',
+  x:     '<path d="m6 6 12 12M18 6 6 18"/>',
+  chev:  '<path d="m9 6 6 6-6 6"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
+  copy:  '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
+  phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  upload:'<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"/>',
+  out:   '<path d="M14 4.5h3.5A1.5 1.5 0 0 1 19 6v12a1.5 1.5 0 0 1-1.5 1.5H14M10 16.5 5.5 12 10 7.5M5.5 12H15"/>',
+  chat:  '<path d="M5 18.5 3.5 21V6.5A2.5 2.5 0 0 1 6 4h12a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 18 18H5.5"/>',
+  down:  '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 20h15"/>',
+  limit: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-5"/>',
+  file:  '<path d="M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3.5V8h4.5"/>',
+};
+const ic = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const orb = (cls = "") => `<span class="orb ${cls}" aria-hidden="true"><span class="orb-ring"><i></i></span><span class="orb-halo"></span><span class="orb-halo"></span><span class="orb-core"></span></span>`;
+const brand = (sub = true) => `<a class="brand" href="#visao" aria-label="Elumem, painel">${orb()}<span class="word">elumem</span>${sub ? '<span class="brand-sub">Painel</span>' : ""}</a>`;
+
+function load_tests() {
+  try {
+    return JSON.parse(localStorage.getItem("elumem.tests") || "{}");
+  } catch {
+    return {};
+  }
+}
+
+// API
+// ===
+
+// GET without a body, POST JSON with one; an {error} toasts (unless quiet)
+// and throws with the status
+async function api(path, body, { quiet = false } = {}) {
+  if (MOCK) {
+    return mock(path, body);
+  }
+  const init = body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+  let res;
+  try {
+    res = await fetch(path, { credentials: "same-origin", cache: "no-store", ...init });
+  } catch {
+    const err = Object.assign(new Error("Sem conexão com o servidor."), { status: 0 });
+    if (!quiet) toast(err.message, "bad");
+    throw err;
+  }
+  const json = (res.headers.get("content-type") || "").includes("json") ? await res.json().catch(() => ({})) : {};
+  if (!res.ok) {
+    const err = Object.assign(new Error(json.error || "Erro " + res.status + "."), { status: res.status });
+    if (!quiet) toast(err.message, "bad");
+    throw err;
+  }
+  return json;
+}
+
+async function settings_set(changes, ok) {
+  const out = await api("/api/admin/settings", { changes });
+  S.settings = out.settings;
+  S.fx = out.settings.fx_brl ?? S.fx;
+  topbar_mode();
+  if (ok) toast(ok);
+  return out.settings;
+}
+
+// UI pieces
+// =========
+
+function toast(text, kind = "ok") {
+  const el = document.createElement("div");
+  el.className = "toast " + kind;
+  el.innerHTML = ic(kind === "bad" ? "alert" : "check") + "<span>" + esc(text) + "</span>";
+  document.getElementById("toasts").append(el);
+  setTimeout(() => { el.classList.add("out"); setTimeout(() => el.remove(), 220); }, kind === "bad" ? 6000 : 3200);
+}
+
+// one drawer and one modal at most; Esc and the scrim close the top one,
+// focus returns where it was
+const STACK = [];
+function open_layer(kind, html, label) {
+  const back = document.activeElement;
+  const scrim = document.createElement("div");
+  scrim.className = "scrim" + (kind === "modal" ? " over" : "");
+  const box = document.createElement("div");
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-label", label);
+  box.tabIndex = -1;
+  let host = box;
+  if (kind === "modal") {
+    box.className = "modal";
+    host = document.createElement("div");
+    host.className = "modal-wrap";
+    host.append(box);
+  } else {
+    box.className = "drawer";
+  }
+  box.innerHTML = html;
+  layer.append(scrim, host);
+  const item = { kind, scrim, host, box, back };
+  STACK.push(item);
+  scrim.addEventListener("click", () => close_layer(item));
+  (box.querySelector("[autofocus]") || box).focus();
+  return item;
+}
+
+function close_layer(item = STACK[STACK.length - 1]) {
+  if (!item || !STACK.includes(item)) {
+    return;
+  }
+  STACK.splice(STACK.indexOf(item), 1);
+  if (item.kind === "drawer") {
+    item.box.classList.add("closing");
+    item.scrim.classList.add("closing");
+    setTimeout(() => { item.scrim.remove(); item.host.remove(); }, 200);
+    if (item === S.drawer_item) S.drawer_item = null;
+  } else {
+    item.scrim.remove();
+    item.host.remove();
+  }
+  item.back?.focus?.();
+  item.done?.(false);
+}
+
+function modal(html, label) {
+  return open_layer("modal", html, label);
+}
+
+// resolves true on the OK button; `typed` asks the user to type it first
+function confirm_box({ title, body, ok = "Confirmar", danger = false, typed = null }) {
+  return new Promise((done) => {
+    const m = modal(`
+      <h2>${esc(title)}</h2>
+      <p>${body}</p>
+      ${typed === null ? "" : `<label class="field"><span>Digite <b class="mono">${esc(typed)}</b> para confirmar</span><input class="in mono" id="typed" autocomplete="off" spellcheck="false" autofocus></label>`}
+      <div class="row end">
+        <button class="btn ghost" data-x="no">Cancelar</button>
+        <button class="btn ${danger ? "solid-danger" : "primary"}" data-x="yes" ${typed === null ? "autofocus" : "disabled"}>${esc(ok)}</button>
+      </div>`, title);
+    if (typed === null) $('[data-x="yes"]', m.box).focus();
+    m.done = done;
+    const yes = $('[data-x="yes"]', m.box);
+    $("#typed", m.box)?.addEventListener("input", (e) => { yes.disabled = e.target.value.trim() !== typed; });
+    $("#typed", m.box)?.addEventListener("keydown", (e) => { if (e.key === "Enter" && !yes.disabled) yes.click(); });
+    m.box.addEventListener("click", (e) => {
+      const x = e.target.closest("[data-x]")?.dataset.x;
+      if (x) {
+        m.done = null;
+        close_layer(m);
+        done(x === "yes");
+      }
+    });
+  });
+}
+
+const skeleton = () => `
+  <div class="head"><div><div class="sk" style="width:220px;height:30px"></div><div class="sk" style="width:340px;height:16px;margin-top:12px"></div></div></div>
+  <div class="kpis">${'<div class="card"><div class="sk" style="width:40%;height:14px"></div><div class="sk" style="width:65%;height:28px;margin-top:14px"></div><div class="sk" style="height:38px;margin-top:16px"></div></div>'.repeat(3)}</div>
+  <div class="card" style="margin-top:20px"><div class="sk" style="height:240px"></div></div>`;
+
+const head = (title, sub, acts = "") => `<div class="head"><div><h1>${title}</h1><p>${sub}</p></div><div class="acts">${acts}</div></div>`;
+
+// Charts
+// ======
+
+function nice(v) {
+  const p = 10 ** Math.floor(Math.log10(v));
+  const f = v / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+
+// a bar with its top corners rounded (data end), anchored at the baseline
+function bar(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+
+function spark(values, label) {
+  const v = values.length > 1 ? values : [0, ...values, 0];
+  const max = Math.max(...v, 1e-9);
+  const pts = v.map((y, i) => [(i / (v.length - 1)) * 100, 34 - (y / max) * 30]);
+  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(2) + "," + p[1].toFixed(2)).join("");
+  return `<svg class="spark" viewBox="0 0 100 36" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">
+    <path d="${line}L100,36L0,36Z" fill="var(--accent)" opacity=".07"/>
+    <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+// the daily chart: cost (one series) or tokens by type (stacked, 2 px gaps);
+// a tooltip per day on hover, and arrow keys when focused
+function daily(el, series, mode) {
+  const keys = mode === "custo" ? [["micros", "Custo", "var(--accent)"]] : TOKS;
+  const fmt = mode === "custo" ? (v) => money(v) : (v) => tokens(v);
+  const W = Math.max(300, el.clientWidth);
+  const H = W < 500 ? 200 : 248;
+  const L = mode === "custo" ? 64 : 48, R = 4, T = 12, B = 28;
+  const tot = series.map((d) => sum(keys.map(([k]) => d[k])));
+  const max = nice(Math.max(...tot, mode === "custo" ? 10000 : 1000));
+  const n = series.length, step = (W - L - R) / n, bw = Math.max(2, step - Math.max(2, Math.min(10, step * 0.38)));
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  let g = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = (max * i) / 4, yy = y(v);
+    g += `<line class="gl" x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}"${i === 0 ? ' style="stroke:rgba(17,24,39,.16)"' : ""}/><text class="ax" x="${L - 10}" y="${yy + 4}" text-anchor="end">${esc(mode === "custo" ? F.usd.format(v / 1e6) : tokens(v))}</text>`;
+  }
+  const every = n > 45 ? 14 : n > 14 ? 7 : n > 8 ? 2 : 1;
+  let cols = "";
+  series.forEach((d, i) => {
+    const x = L + i * step + (step - bw) / 2;
+    let acc = 0, segs = "";
+    const parts = keys.filter(([k]) => (d[k] || 0) > 0);
+    parts.forEach(([k, , color], j) => {
+      const y0 = y(acc), y1 = y(acc + d[k]);
+      acc += d[k];
+      const gap = j > 0 ? 2 : 0;
+      const h = y0 - y1 - gap;
+      if (h > 0.4) {
+        segs += j === parts.length - 1 ? `<path d="${bar(x, y1, bw, h, 4)}" fill="${color}"/>` : `<rect x="${x}" y="${y1}" width="${bw}" height="${h}" fill="${color}"/>`;
+      }
+    });
+    if ((n - 1 - i) % every === 0) {
+      g += `<text class="ax" x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${esc(daylabel(d.day))}</text>`;
+    }
+    cols += `<g class="col" data-i="${i}">${segs}<rect x="${L + i * step}" y="${T}" width="${step}" height="${H - T - B}" fill="transparent"/></g>`;
+  });
+  const total = sum(tot), top = tot.indexOf(Math.max(...tot));
+  const aria = `${mode === "custo" ? "Custo" : "Tokens"} por dia, ${n} dias: total ${fmt(total)}; maior dia ${series[top] ? daylabel(series[top].day) : ""} com ${fmt(tot[top] || 0)}. Use as setas para ver cada dia.`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" tabindex="0" aria-label="${esc(aria)}">${g}${cols}</svg><div class="tip" aria-hidden="true"></div>`;
+  const svg = $("svg", el), tip = $(".tip", el);
+  let at = -1;
+  const show = (i) => {
+    at = i;
+    const d = series[i];
+    el.classList.add("hov");
+    el.querySelectorAll(".col").forEach((c) => c.classList.toggle("on", +c.dataset.i === i));
+    tip.innerHTML = `<b>${esc(F.wday.format(new Date(d.day + "T12:00:00Z")))}</b>` +
+      (mode === "custo"
+        ? `<div><span><i class="sw" style="background:var(--accent)"></i>Custo estimado</span>${esc(money(d.micros))}</div><div><span>Requisições</span>${esc(F.int.format(d.requests || 0))}</div><div><span>Usuários</span>${esc(F.int.format(d.users || 0))}</div>`
+        : TOKS.map(([k, label, c]) => `<div><span><i class="sw" style="background:${c}"></i>${label}</span>${esc(tokens(d[k]))}</div>`).join("") + `<div><span>Total</span>${esc(tokens(tot[i]))}</div>`);
+    const bx = svg.getBoundingClientRect(), scale = bx.width / W;
+    const cx = (L + i * step + step / 2) * scale;
+    tip.classList.add("on");
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(bx.width - tw, cx - tw / 2)) + "px";
+    tip.style.top = Math.max(-8, y(tot[i]) * scale - tip.offsetHeight - 12) + "px";
+  };
+  const hide = () => { at = -1; el.classList.remove("hov"); tip.classList.remove("on"); };
+  svg.addEventListener("pointermove", (e) => { const c = e.target.closest(".col"); if (c) show(+c.dataset.i); });
+  svg.addEventListener("pointerleave", hide);
+  svg.addEventListener("blur", hide);
+  svg.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      show(Math.max(0, Math.min(n - 1, (at < 0 ? n - 1 : at) + (e.key === "ArrowRight" ? 1 : -1))));
+    }
+  });
+}
+
+// Shell
+// =====
+
+function shell() {
+  app.innerHTML = `
+    <a class="sr" href="#main">Pular para o conteúdo</a>
+    <header class="top">
+      ${brand()}
+      ${MOCK ? '<span class="mock">Dados de exemplo</span>' : ""}
+      <span class="grow"></span>
+      <a class="pill" id="mode-pill" href="#provedor" aria-label="Provedor atual"><span class="dot"></span><span id="mode-t">…</span></a>
+      <a class="btn ghost sm chat-link" href="/" aria-label="Abrir chat">${ic("chat")}<span>Abrir chat</span></a>
+      <div class="me">
+        <button class="me-btn" id="me-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Conta">${avatar(S.me, "sm")}</button>
+        <div class="menu" id="menu" role="menu">
+          <div class="who"><b>${esc(display(S.me))}</b><small>${esc(S.me.login)} · administrador</small></div>
+          <a role="menuitem" href="/">${ic("chat")}Abrir chat</a>
+          <button role="menuitem" data-act="log">${ic("clock")}Histórico</button>
+          <button role="menuitem" data-act="logout">${ic("out")}Sair</button>
+        </div>
+      </div>
+    </header>
+    <div class="shell">
+      <nav class="rail" aria-label="Seções">
+        ${SECTIONS.map(([id, label, icon, k]) => `<a class="nav" href="#${id}" data-nav="${id}">${ic(icon)}<span>${label}</span><kbd>g ${k}</kbd></a>`).join("")}
+        <div class="foot">
+          <button class="nav" data-act="log" style="border:0;background:none;cursor:pointer;width:100%">${ic("clock")}<span>Histórico</span></button>
+          <div class="hint">Atalhos: <kbd>g</kbd> + letra muda de seção, <kbd>/</kbd> busca usuários, <kbd>Esc</kbd> fecha.</div>
+        </div>
+      </nav>
+      <main id="main" tabindex="-1"></main>
+    </div>
+    <nav class="tabbar" aria-label="Seções">${SECTIONS.map(([id, , icon, , short]) => `<a href="#${id}" data-nav="${id}">${ic(icon)}<span>${short}</span></a>`).join("")}</nav>`;
+  app.removeAttribute("aria-busy");
+  topbar_mode();
+}
+
+function topbar_mode() {
+  const s = S.settings;
+  const pill = $("#mode-pill");
+  if (!s || !pill) {
+    return;
+  }
+  const key = s.keys[s.mode];
+  const test = S.tests[s.mode];
+  pill.className = "pill" + (!key.set ? " bad" : test && !test.ok ? " warn" : "");
+  $("#mode-t").innerHTML = (s.mode === "openrouter" ? "OpenRouter" : "Anthropic direto") + (key.set ? "" : " <small>· sem chave</small>");
+}
+
+const view = () => $("#main");
+
+async function route() {
+  const id = SECTIONS.some(([s]) => s === location.hash.slice(1)) ? location.hash.slice(1) : "visao";
+  const t = ++NAV;
+  document.querySelectorAll("[data-nav]").forEach((a) => (a.dataset.nav === id ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  document.title = SECTIONS.find(([s]) => s === id)[1] + " · Elumem";
+  view().innerHTML = skeleton();
+  try {
+    await RENDER[id](t);
+  } catch (err) {
+    if (t === NAV) {
+      view().innerHTML = `<div class="card empty"><b>Não deu para carregar esta seção.</b>${esc(err.message)}<div class="row" style="justify-content:center;margin-top:16px"><button class="btn" data-act="retry">Tentar de novo</button></div></div>`;
+    }
+  }
+}
+
+// Sections
+// ========
+
+const RENDER = {};
+
+// Visão geral
+// -----------
+
+RENDER.visao = async (t) => {
+  const o = await api("/api/admin/overview?days=" + S.days);
+  if (t !== NAV) return;
+  S.overview = o;
+  S.fx = o.fx_brl ?? null;
+  const { month: m, today: d, week: w } = o.totals;
+  const ser = o.series || [];
+  const col = (k, n = ser.length) => ser.slice(-n).map((x) => x[k] || 0);
+  const ratio = ser.map((x) => { const all = (x.input || 0) + (x.cache_write || 0) + (x.cache_read || 0); return all ? x.cache_read / all : 0; });
+  const p = o.provider || {};
+  const key = p.keys?.[p.mode] || {};
+  const test = S.tests[p.mode];
+  const src = { painel: "chave do painel", env: "chave do ambiente", none: "sem chave" }[key.source] || "sem chave";
+  const status = `<a class="pill ${!key.set ? "bad" : test && !test.ok ? "warn" : ""}" href="#provedor"><span class="dot"></span>${p.mode === "openrouter" ? "OpenRouter" : "Anthropic direto"}<small>· ${src}${test ? " · teste " + (test.ok ? "ok" : "falhou") + " " + esc(ago(test.at)) : ""}</small></a>`;
+  const kpi = (label, value, sub, sp, aria) => `<div class="card kpi"><div class="kpi-l">${label}</div><div class="kpi-v">${value}</div><div class="kpi-s">${sub}</div>${sp ? spark(sp, aria) : ""}</div>`;
+  const real = m.provider_micros > 0 ? `OpenRouter cobrou <b>${esc(money(m.provider_micros))}</b>` : brl(m.micros) ? `≈ <b>${esc(brl(m.micros))}</b>` : "estimado, preço de tabela";
+  const monthname = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" }).format(new Date((o.month || "2026-01") + "-15T12:00:00Z"));
+  view().innerHTML = head("Visão geral", `Como o Elumem está sendo usado em ${esc(monthname)}.`, status + `<a class="btn sm" href="/api/admin/usage.csv?month=${esc(o.month)}" download>${ic("down")}Exportar CSV</a>`) + `
+    <div class="kpis">
+      ${kpi("Custo do mês", esc(money(m.micros)), real, col("micros"), "Custo diário dos últimos " + ser.length + " dias")}
+      ${kpi("Hoje", esc(money(d.micros)), `${esc(F.int.format(d.requests))} requisições${brl(d.micros) ? " · ≈ " + esc(brl(d.micros)) : ""}`, col("micros", 14), "Custo diário, últimos 14 dias")}
+      ${kpi("Últimos 7 dias", esc(money(w.micros)), `${esc(tokens(w.input + w.cache_write + w.cache_read + w.output))} tokens`, col("micros", 7), "Custo diário, últimos 7 dias")}
+      ${kpi("Requisições no mês", esc(F.int.format(m.requests)), `${esc(tokens(m.output))} tokens de saída`, col("requests"), "Requisições por dia")}
+      ${kpi("Usuários ativos no mês", esc(F.int.format(m.users)), `${esc(F.int.format(d.users))} hoje`, col("users"), "Usuários ativos por dia")}
+      ${kpi("Taxa de cache", o.cache_ratio == null ? "—" : esc(F.pct.format(o.cache_ratio)), "do prompt veio do cache", ratio, "Taxa de cache por dia")}
+    </div>
+    <div class="card">
+      <div class="ch">
+        <div><h2>Uso diário</h2><p>${S.chart === "custo" ? "Custo estimado por dia, pelo preço de tabela." : "Tokens por dia, por tipo."}</p></div>
+        <div class="row">
+          <div class="seg" role="group" aria-label="Medida">${[["custo", "Custo"], ["tokens", "Tokens"]].map(([v, l]) => `<button data-act="chart" data-v="${v}" aria-pressed="${S.chart === v}">${l}</button>`).join("")}</div>
+          <div class="seg" role="group" aria-label="Período">${[7, 30, 90].map((v) => `<button data-act="days" data-v="${v}" aria-pressed="${S.days === v}">${v} dias</button>`).join("")}</div>
+        </div>
+      </div>
+      ${S.chart === "tokens" ? `<div class="legend" style="margin:-4px 0 14px">${TOKS.map(([, l, c]) => `<span><i class="sw" style="background:${c}"></i>${l}</span>`).join("")}</div>` : ""}
+      <div class="chart" id="daily"></div>
+    </div>
+    <div class="grid g12">
+      <div class="card">
+        <div class="ch"><div><h2>Quem mais usou</h2><p>Custo no mês e a parte de cada um.</p></div><a class="btn ghost sm" href="#usuarios">Ver todos</a></div>
+        ${(o.top_users || []).length ? `<div>${o.top_users.map((u) => { const share = m.micros ? u.micros / m.micros : 0; return `<div class="lrow">${avatar({ login: u.name, name: u.name }, "sm")}<div><b>${esc(u.name)}</b><span class="meter"><i style="width:${(share * 100).toFixed(1)}%"></i></span></div><div class="r">${esc(money(u.micros))}<small>${esc(F.pct.format(share))}</small></div></div>`; }).join("")}</div>` : '<div class="empty">Ninguém usou neste mês ainda.</div>'}
+      </div>
+      <div class="card">
+        <div class="ch"><div><h2>Por tipo de uso</h2><p>Para onde foi o custo do mês.</p></div></div>
+        ${(o.by_kind || []).length ? `<div>${[...o.by_kind].sort((a, b) => b.micros - a.micros).map((k) => { const share = m.micros ? k.micros / m.micros : 0; return `<div class="trow"><span>${esc(KINDS[k.kind] || k.kind)}</span><span class="meter"><i style="width:${(share * 100).toFixed(1)}%"></i></span><b>${esc(money(k.micros))}</b></div>`; }).join("")}</div>` : '<div class="empty">Sem uso neste mês.</div>'}
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch"><div><h2>Por modelo</h2><p>Mês corrente. Latência é o tempo médio de cada requisição.</p></div></div>
+      ${(o.by_model || []).length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="hide-s">Via</th><th>Modelo</th><th class="n hide-s">Requisições</th><th class="n">Tokens</th><th class="n">Custo</th><th class="n hide-s">Latência média</th></tr></thead><tbody>
+        ${o.by_model.map((r) => `<tr><td class="hide-s"><span class="badge ${r.via === "openrouter" ? "acc" : ""}">${esc(VIA[r.via] || r.via)}</span></td><td class="mono" style="white-space:nowrap">${esc(r.model)}</td><td class="n hide-s">${esc(F.int.format(r.requests))}</td><td class="n">${esc(tokens(r.input + r.cache_write + r.cache_read + r.output))}</td><td class="n">${esc(money(r.micros))}${r.provider_micros ? `<br><small style="color:var(--muted)">OpenRouter: ${esc(money(r.provider_micros))}</small>` : ""}</td><td class="n hide-s">${esc(r.avg_ms >= 1000 ? (r.avg_ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " s" : Math.round(r.avg_ms || 0) + " ms")}</td></tr>`).join("")}
+      </tbody></table></div>` : '<div class="empty">Sem requisições neste mês.</div>'}
+    </div>
+    <div class="foot-note">${ic("alert")}Custos estimados pelo preço de tabela dos modelos; o valor real pode variar um pouco.</div>`;
+  daily($("#daily"), ser, S.chart);
+};
+
+const VIA = { anthropic: "Anthropic", openrouter: "OpenRouter", openai: "OpenAI" };
+
+// Usuários
+// --------
+
+const FILTERS = [
+  ["todos", "Todos", () => true],
+  ["ativos", "Ativos", (u) => !u.blocked],
+  ["bloqueados", "Bloqueados", (u) => u.blocked],
+  ["admins", "Admins", (u) => u.admin],
+  ["pendentes", "Código pendente", (u) => u.code_expires && u.code_expires > Date.now()],
+];
+
+RENDER.usuarios = async (t) => {
+  const r = await api("/api/admin/users");
+  if (t !== NAV) return;
+  S.users = r;
+  const def = r.default_limit_micros;
+  view().innerHTML = head("Usuários", "Quem tem acesso ao Elumem, quanto cada um usa e os limites.", `<button class="btn primary" data-act="new-user">${ic("plus")}Novo usuário</button>`) + `
+    <div class="card deflim" id="deflim">${deflim_view(def)}</div>
+    <div class="tools">
+      <label class="search"><span class="sr">Buscar usuários</span>${ic("search")}<input class="in" id="q" type="search" placeholder="Buscar por nome ou login" value="${esc(S.q)}" autocomplete="off"><kbd class="kbd" aria-hidden="true">/</kbd></label>
+      <div class="filters" role="group" aria-label="Filtro" id="filters"></div>
+    </div>
+    <div class="card users" id="ulist"></div>
+    <div class="foot-note">${ic("alert")}Limites são aproximados: a mensagem em andamento termina mesmo se passar do limite.</div>`;
+  draw_users();
+};
+
+function deflim_view(def) {
+  return `<div class="lbl"><span class="ico">${ic("limit")}</span><div><b>Limite mensal padrão: ${limited(def) ? esc(money(def)) : "ilimitado"}</b><small>Vale para quem não tem um limite próprio. Renova no dia 1º (horário de Brasília).</small></div></div>
+    <button class="btn sm" data-act="edit-deflim">Alterar</button>`;
+}
+
+function deflim_edit(def) {
+  return `<form class="row" data-form="deflim" style="flex:1;justify-content:space-between">
+      <div class="lbl"><span class="ico">${ic("limit")}</span><label class="field"><span>Limite mensal padrão</span>
+        <span class="row"><span class="money-in" style="width:150px"><input class="in num" name="usd" inputmode="decimal" placeholder="5,00" value="${limited(def) ? esc(((def / 1e6).toFixed(2)).replace(".", ",")) : ""}" autofocus></span>
+        <label class="row" style="gap:8px;font-weight:600;font-size:13px"><input type="checkbox" name="unl" ${limited(def) ? "" : "checked"} style="accent-color:var(--accent);width:16px;height:16px"> Ilimitado</label></span></label></div>
+      <div class="row"><button type="button" class="btn ghost sm" data-act="cancel-deflim">Cancelar</button><button class="btn primary sm">Salvar</button></div>
+    </form>`;
+}
+
+function draw_users() {
+  const list = S.users?.users || [];
+  const q = S.q.trim().toLowerCase();
+  const fl = FILTERS.find(([id]) => id === S.filter) || FILTERS[0];
+  $("#filters").innerHTML = FILTERS.map(([id, label, fn]) => `<button data-act="filter" data-v="${id}" aria-pressed="${S.filter === id}">${label}<small>${list.filter(fn).length}</small></button>`).join("");
+  const rows = list.filter(fl[2]).filter((u) => !q || (u.login + " " + u.name).toLowerCase().includes(q));
+  const el = $("#ulist");
+  if (!list.length) {
+    el.innerHTML = `<div class="empty"><b>Nenhum usuário ainda.</b>Crie o primeiro e envie o código de acesso.</div>`;
+    return;
+  }
+  el.innerHTML = `<div class="uhead" aria-hidden="true"><span>Usuário</span><span>Situação</span><span>Uso do mês</span><span class="seen">Visto</span><span></span></div>` +
+    (rows.length ? rows.map((u) => `<button class="urow" data-act="open-user" data-id="${esc(u.id)}">
+      <span class="who">${avatar(u)}<span><b>${esc(display(u))}</b><small>${esc(u.login)}</small></span></span>
+      <span class="chips">${chips(u)}</span>
+      <span class="use">${usebar(u)}</span>
+      <span class="seen">${esc(u.last_seen ? ago(u.last_seen) : "nunca entrou")}</span>
+      ${ic("chev")}
+    </button>`).join("") : `<div class="empty"><b>Nada encontrado.</b>Tente outro nome ou filtro.</div>`);
+}
+
+function chips(u) {
+  let out = u.blocked ? '<span class="chip bad">Bloqueado</span>' : '<span class="chip ok">Ativo</span>';
+  if (u.admin) out += '<span class="chip acc">Admin</span>';
+  if (u.code_expires && u.code_expires > Date.now()) out += '<span class="chip warn">Código pendente</span>';
+  return out;
+}
+
+function usebar(u) {
+  const lim = u.effective_limit;
+  if (!limited(lim)) {
+    return `<span class="meter"><i style="width:0"></i></span><span class="meter-t"><b>${esc(money(u.month_micros))}</b><span>sem limite</span></span>`;
+  }
+  const pct = u.pct ?? (lim ? Math.round((100 * u.month_micros) / lim) : 100);
+  const cls = pct >= 100 ? "bad" : pct >= 80 ? "warn" : "";
+  return `<span class="meter ${cls}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(pct, 100)}" aria-label="Uso do limite"><i style="width:${Math.min(pct, 100)}%"></i></span><span class="meter-t"><b>${esc(money(u.month_micros))}</b><span>${esc(F.int.format(pct))}% de ${esc(money(lim))}</span></span>`;
+}
+
+// the user's drawer
+async function open_user(id) {
+  if (S.drawer_item) close_layer(S.drawer_item);
+  S.period = "month";
+  const d = open_layer("drawer", `<div class="dh"><div class="t"><div class="sk" style="width:180px;height:22px"></div></div><button class="btn icon ghost" data-act="close" aria-label="Fechar">${ic("x")}</button></div><div class="db"><div class="sk" style="height:180px"></div><div class="sk" style="height:140px"></div></div>`, "Usuário");
+  S.drawer_item = d;
+  d.uid = id;
+  await refresh_user(d);
+}
+
+async function refresh_user(d = S.drawer_item) {
+  if (!d) return;
+  try {
+    S.detail = await api("/api/admin/users/" + encodeURIComponent(d.uid));
+  } catch {
+    close_layer(d);
+    return;
+  }
+  if (S.drawer_item !== d) return;
+  const scroll = $(".db", d.box)?.scrollTop || 0;
+  d.box.innerHTML = user_view(S.detail);
+  $(".db", d.box).scrollTop = scroll;
+}
+
+function user_view(x) {
+  const u = x.user;
+  const def = S.users?.default_limit_micros ?? null;
+  const own = u.limit_micros;
+  const kind = own === null || own === undefined ? "default" : own < 0 ? "unl" : "own";
+  const pending = x.code && x.code.expires > Date.now();
+  return `
+    <div class="dh">${avatar(u, "lg")}<div class="t"><h2>${esc(display(u))}</h2><small class="mono">${esc(u.login)}</small><div class="row" style="gap:6px;margin-top:6px">${chips(u)}</div></div>
+      <button class="btn icon ghost" data-act="close" aria-label="Fechar">${ic("x")}</button></div>
+    <div class="db">
+      <section class="card" id="usage">${usage_view(x)}</section>
+      <section class="card"><h3>Últimos 30 dias</h3>${spark((x.series || []).map((s) => s.micros), "Custo diário de " + display(u) + " nos últimos 30 dias")}
+        <div class="grid g2" style="margin-top:18px;gap:24px">
+          <div><h3>Por tipo</h3><div class="kv">${(x.by_kind || []).map((k) => `<span>${esc(KINDS[k.kind] || k.kind)}</span><b>${esc(money(k.micros))}</b>`).join("") || "<span>Sem uso no mês</span>"}</div></div>
+          <div><h3>Por modelo</h3><div class="kv">${(x.by_model || []).map((k) => `<span class="mono" style="font-size:12px">${esc(k.model)}</span><b>${esc(money(k.micros))}</b>`).join("") || "<span>Sem uso no mês</span>"}</div></div>
+        </div></section>
+      <section class="card"><h3>Sessões <span>${(x.sessions || []).length ? `<button class="btn sm danger" data-act="revoke-all">Encerrar todas</button>` : ""}</span></h3>
+        ${(x.sessions || []).length ? x.sessions.map((s) => `<div class="sess"><span class="ico">${ic("phone")}</span><div><b>${esc(s.device || "Dispositivo")}${s.fcm ? ' <span class="badge ok" style="margin-left:4px">push</span>' : ""}</b><small>Criada ${esc(F.d.format(s.created))} · vista ${esc(ago(s.last_seen))}</small></div><button class="btn sm" data-act="revoke" data-sid="${esc(s.sid)}">Encerrar</button></div>`).join("") : `<div class="lead" style="margin:0">Nenhuma sessão aberta. ${pending ? "Há um código esperando para ser usado." : "Gere um código para a pessoa entrar."}</div>`}
+      </section>
+      <section class="card"><h3>Acesso</h3>
+        <div class="act"><div><b>Código de acesso</b><small>${pending ? "Pendente, vale até " + esc(F.dt.format(x.code.expires)) + ". Gerar outro invalida o atual." : "A pessoa digita o código no app para entrar. Vale 7 dias, uma vez."}</small></div><button class="btn sm primary" data-act="code">Gerar código</button></div>
+        <div class="act"><div><b>${u.blocked ? "Desbloquear" : "Bloquear"}</b><small>${u.blocked ? "Volta a poder usar o Elumem na hora." : "Para o uso na hora, mantém o chat e as sessões."}</small></div><button class="btn sm ${u.blocked ? "" : "danger"}" data-act="block">${u.blocked ? "Desbloquear" : "Bloquear"}</button></div>
+        <div class="act"><div><b>${u.admin ? "Administrador" : "Tornar administrador"}</b><small>${u.admin ? "Pode abrir este painel e mudar tudo." : "Dá acesso a este painel."}</small></div><button class="btn sm" data-act="admin">${u.admin ? "Remover admin" : "Tornar admin"}</button></div>
+      </section>
+      <section class="card"><h3>Limite mensal</h3>
+        <form data-form="limit" class="stack">
+          <div class="seg" role="radiogroup" aria-label="Tipo de limite">${[["default", "Padrão" + (def !== null ? " (" + (limited(def) ? money(def) : "ilimitado") + ")" : "")], ["unl", "Ilimitado"], ["own", "Próprio"]].map(([v, l]) => `<button type="button" role="radio" data-act="limkind" data-v="${v}" aria-checked="${kind === v}">${esc(l)}</button>`).join("")}</div>
+          <div class="row" id="limown" ${kind === "own" ? "" : "hidden"}><span class="money-in" style="width:160px"><input class="in num" name="usd" inputmode="decimal" aria-label="Limite em dólares" placeholder="5,00" value="${kind === "own" ? esc((own / 1e6).toFixed(2).replace(".", ",")) : ""}"></span><span class="lead" style="margin:0">por mês</span></div>
+          <div class="row end" style="margin:0"><button class="btn primary sm">Salvar limite</button></div>
+        </form></section>
+      <section class="card"><h3>Nome e nota</h3>
+        <form data-form="profile" class="stack">
+          <label class="field"><span>Nome de exibição</span><input class="in" name="name" value="${esc(u.name)}" placeholder="${esc(u.login)}" maxlength="80"></label>
+          <label class="field"><span>Nota</span><textarea class="in" name="note" maxlength="500" placeholder="Só você vê esta nota.">${esc(u.note)}</textarea></label>
+          <div class="row end" style="margin:0"><button class="btn primary sm">Salvar</button></div>
+        </form></section>
+      <section class="card danger-zone"><h3>Apagar usuário</h3>
+        <div class="act" style="padding-top:0"><div><small>Apaga a conta, o chat e toda a memória dessa pessoa, para sempre. O histórico de custos fica, como "(apagado)".</small></div><button class="btn sm solid-danger" data-act="delete" ${String(u.id) === String(S.me.id) ? "disabled title=\"Você não pode apagar a si mesmo\"" : ""}>Apagar</button></div>
+      </section>
+    </div>`;
+}
+
+function usage_view(x) {
+  const T = x.usage?.[S.period] || {};
+  const all = (T.input || 0) + (T.cache_write || 0) + (T.cache_read || 0) + (T.output || 0);
+  const max = Math.max(1, ...TOKS.map(([k]) => T[k] || 0));
+  return `<h3>Uso <div class="seg" role="group" aria-label="Período">${[["month", "Mês"], ["today", "Hoje"], ["week", "7 dias"], ["prev_month", "Mês anterior"]].map(([v, l]) => `<button data-act="period" data-v="${v}" aria-pressed="${S.period === v}">${l}</button>`).join("")}</div></h3>
+    <div class="row" style="justify-content:space-between;align-items:flex-end;margin-bottom:16px">
+      <div><div class="big">${esc(money(T.micros))}</div><div class="lead">${esc(F.int.format(T.requests || 0))} requisições · ${esc(tokens(all))} tokens${T.provider_micros ? " · OpenRouter " + esc(money(T.provider_micros)) : ""}${brl(T.micros) ? " · ≈ " + esc(brl(T.micros)) : ""}</div></div>
+      ${S.period === "month" ? `<div style="min-width:180px;flex:0 1 220px">${usebar(x.user)}</div>` : ""}
+    </div>
+    ${TOKS.map(([k, l, c]) => `<div class="trow"><span><i class="sw" style="background:${c}"></i>${l}</span><span class="meter"><i style="width:${(((T[k] || 0) / max) * 100).toFixed(1)}%;background:${c}"></i></span><b>${esc(tokens(T[k]))}</b></div>`).join("")}`;
+}
+
+function show_code(login, c) {
+  const msg = `Seu código do Elumem: ${c.code} (vale 7 dias). Baixe o app e digite o código.`;
+  const m = modal(`
+    <h2>Código de acesso</h2>
+    <p>Para <b>${esc(login)}</b>. Ele aparece só agora; se perder, gere outro.</p>
+    <div class="codebox"><span class="code" id="the-code">${esc(c.code)}</span><small>Vale até ${esc(F.dt.format(c.expires))}</small></div>
+    <label class="field"><span>Mensagem pronta para enviar</span><div class="msg" id="the-msg">${esc(msg)}</div></label>
+    <div class="row end">
+      <button class="btn" data-copy="${esc(c.code)}">${ic("copy")}Copiar código</button>
+      <button class="btn primary" data-copy="${esc(msg)}" autofocus>${ic("copy")}Copiar mensagem</button>
+    </div>`, "Código de acesso");
+  m.box.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-copy]");
+    if (b) {
+      try {
+        await navigator.clipboard.writeText(b.dataset.copy);
+        toast("Copiado.");
+      } catch {
+        toast("Não deu para copiar; selecione o texto.", "bad");
+      }
+    }
+  });
+}
+
+function new_user() {
+  const def = S.users?.default_limit_micros ?? -1;
+  const m = modal(`
+    <h2>Novo usuário</h2>
+    <p>Crie o login e envie o código de acesso. A pessoa digita o código no app.</p>
+    <form class="stack" data-form="new-user">
+      <label class="field"><span>Login</span><input class="in" name="login" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ana ou ana@email.com" autofocus><small>Letras minúsculas, números e . _ @ + -</small></label>
+      <label class="field"><span>Nome de exibição <small style="color:var(--muted);font-weight:500">(opcional)</small></span><input class="in" name="name" maxlength="80" placeholder="Ana Souza"></label>
+      <label class="field"><span>Limite mensal</span>
+        <select class="in" name="lim"><option value="default">Padrão (${esc(limited(def) ? money(def) : "ilimitado")})</option><option value="5">US$ 5,00</option><option value="10">US$ 10,00</option><option value="20">US$ 20,00</option><option value="unl">Ilimitado</option></select></label>
+      <label class="field"><span>Nota <small style="color:var(--muted);font-weight:500">(opcional)</small></span><input class="in" name="note" maxlength="500"></label>
+      <label class="row" style="gap:10px;font-weight:600"><input type="checkbox" name="admin" style="accent-color:var(--accent);width:16px;height:16px"> Administrador</label>
+      <div class="row end" style="margin-top:8px"><button type="button" class="btn ghost" data-act="close-modal">Cancelar</button><button class="btn primary">Criar e gerar código</button></div>
+    </form>`, "Novo usuário");
+  return m;
+}
+
+// Provedor e chaves
+// -----------------
+
+RENDER.provedor = async (t) => {
+  const s = await api("/api/admin/settings");
+  if (t !== NAV) return;
+  S.settings = s;
+  S.fx = s.fx_brl;
+  topbar_mode();
+  paint_provider();
+  if (s.keys.openrouter.set) load_credit();
+};
+
+function paint_provider() {
+  const s = S.settings;
+  const K = [["anthropic", "Anthropic", "Usada no modo Anthropic direto."], ["openrouter", "OpenRouter", "Usada no modo OpenRouter e na transcrição via OpenRouter."], ["openai", "OpenAI", "Opcional. Só para transcrever áudio direto na OpenAI."]];
+  const SRC = { painel: ["Painel", "acc"], env: ["Variável de ambiente", ""], none: ["Não configurada", ""] };
+  const test = (mode, label) => {
+    const r = S.tests[mode];
+    return `<div class="test"><div><b>${label}</b>${r ? `<div class="res ${r.ok ? "ok" : "bad"}">${ic(r.ok ? "check" : "alert")}<span>${r.ok ? "Conectado" : esc(r.error || "Falhou")}</span><span class="mono">${esc(F.int.format(r.ms || 0))} ms · ${esc(r.model || "")}</span><span>${esc(ago(r.at))}</span></div>` : `<div class="res">Ainda não testado neste navegador.</div>`}</div><button class="btn sm" data-act="test" data-v="${mode}">Testar conexão</button></div>`;
+  };
+  const vs = ["auto", ...(s.voices || Object.keys(VOICES).filter((v) => v !== "auto" && v !== "off")), "off"];
+  view().innerHTML = head("Provedor e chaves", "Por onde o Elumem fala com o modelo. As chaves ficam só no servidor e nunca aparecem inteiras.") + `
+    <div class="card">
+      <div class="ch"><div><h2>Modo</h2><p>Aplica na próxima mensagem, sem reiniciar. O que já está em andamento termina por onde começou.</p></div></div>
+      <div class="modes" role="radiogroup" aria-label="Modo do provedor">
+        ${[["anthropic", "Anthropic direto", "API oficial da Anthropic com a sua chave. Menor latência e todos os recursos nativos."], ["openrouter", "OpenRouter", "Mesmos modelos Claude pela OpenRouter, com uma chave só e crédito pré-pago."]].map(([v, title, text]) => `
+          <button class="mode" role="radio" aria-checked="${s.mode === v}" data-act="mode" data-v="${v}"><b>${title}</b><span>${text}</span>
+            <span class="row">${s.keys[v].set ? `<span class="chip ok">Chave configurada</span>` : `<span class="chip bad">Sem chave</span>`}${S.tests[v] ? `<span class="chip ${S.tests[v].ok ? "plain" : "warn"}">teste ${S.tests[v].ok ? "ok" : "falhou"}</span>` : ""}</span></button>`).join("")}
+      </div>
+    </div>
+    <div class="keys" style="margin-top:20px">
+      ${K.map(([k, title, text]) => { const sec = s.keys[k]; const [src, cls] = SRC[sec.source] || SRC.none; return `
+        <div class="card key" id="key-${k}">
+          <div><div class="kt"><h2>${title}</h2><span class="badge ${cls}">${src}</span></div><p class="lead">${text}</p></div>
+          <div class="hint ${sec.set ? "" : "none"}" aria-label="Chave atual">${sec.set ? esc(sec.hint) : "Nenhuma chave"}</div>
+          <div class="row">${sec.source === "painel" ? `<button class="btn sm ghost" data-act="key-del" data-k="${k}">Remover</button>` : ""}<button class="btn sm" data-act="key-edit" data-k="${k}">${sec.set ? "Substituir" : "Adicionar"}</button></div>
+        </div>`; }).join("")}
+    </div>
+    <div class="grid g2" style="margin-top:20px">
+      <div class="card"><div class="ch"><div><h2>Testar conexão</h2><p>Manda "Responda apenas: ok" ao Haiku. Custa menos de um centésimo de centavo e não entra no histórico.</p></div></div>
+        ${test("anthropic", "Anthropic direto")}${test("openrouter", "OpenRouter")}</div>
+      <div class="card" id="credit"><div class="ch"><div><h2>Crédito na OpenRouter</h2><p>O que a própria OpenRouter informa sobre a chave.</p></div>${s.keys.openrouter.set ? `<button class="btn sm ghost" data-act="credit">Atualizar</button>` : ""}</div>
+        <div id="credit-b">${s.keys.openrouter.set ? credit_view() : `<div class="lead">Adicione uma chave OpenRouter para ver o crédito.</div>`}</div></div>
+    </div>
+    <div class="card">
+      <div class="ch"><div><h2>Opções da OpenRouter</h2><p>Valem só no modo OpenRouter.</p></div></div>
+      <div class="opt"><div><b id="pin-l">Fixar no provedor Anthropic</b><span>Garante modo rápido, cache de prompt e busca na web nativos. Sem isso a OpenRouter pode rotear para outra nuvem e o cache se perde.</span></div><button class="switch" role="switch" aria-labelledby="pin-l" aria-checked="${s.pin}" data-act="pin"></button></div>
+      <div class="opt"><div><b>Busca na web</b><span>Qual busca o modelo usa quando precisa pesquisar.</span></div>
+        <div class="seg" role="radiogroup" aria-label="Busca na web">${[["anthropic", "Anthropic nativa"], ["openrouter", "OpenRouter"], ["off", "Desligada"]].map(([v, l]) => `<button role="radio" aria-checked="${s.web === v}" data-act="web" data-v="${v}">${l}</button>`).join("")}</div></div>
+    </div>
+    <div class="grid g12">
+      <div class="card">
+        <div class="ch"><div><h2>Voz</h2><p>Quem transcreve os áudios enviados pelo app. Independe do modo acima.</p></div>${s.voice_set === "auto" ? `<span class="badge">agora: ${esc((VOICES[s.voice] || [s.voice])[0])}</span>` : ""}</div>
+        <div class="radios" role="radiogroup" aria-label="Transcrição">
+          ${vs.map((v) => { const [l, sub, p] = VOICES[v] || [v, "", null]; return `<label class="radio"><input type="radio" name="voice" value="${esc(v)}" ${s.voice_set === v ? "checked" : ""} data-act="voice"><span><b>${esc(l)}</b><small>${esc(sub)}</small></span><span class="p">${p === null ? "" : esc(F.usd4.format(p)) + "/min"}</span></label>`; }).join("")}
+        </div>
+      </div>
+      <div class="card">
+        <div class="ch"><div><h2>Cotação do dólar</h2><p>Opcional. Com ela, o painel mostra os custos também em reais.</p></div></div>
+        <form data-form="fx" class="stack">
+          <label class="field"><span>R$ por US$ 1</span><input class="in num" name="fx" inputmode="decimal" placeholder="5,40" value="${s.fx_brl ? esc(String(s.fx_brl).replace(".", ",")) : ""}"></label>
+          <div class="row end" style="margin:0">${s.fx_brl ? `<button type="button" class="btn ghost sm" data-act="fx-del">Remover</button>` : ""}<button class="btn primary sm">Salvar</button></div>
+        </form>
+      </div>
+    </div>`;
+}
+
+function credit_view() {
+  const c = S.credit;
+  if (!c) return `<div class="sk" style="height:64px"></div>`;
+  if (c.error) return `<div class="res bad">${ic("alert")}<span>${esc(c.error)}</span></div>`;
+  const usd = (v) => (v === null || v === undefined ? "—" : F.usd.format(v));
+  const pct = c.limit ? Math.max(0, Math.min(100, (100 * (c.limit - (c.remaining ?? c.limit))) / c.limit)) : null;
+  return `<dl class="facts"><div><dt>Restante</dt><dd>${c.limit === null ? "sem limite" : usd(c.remaining)}</dd></div><div><dt>Limite</dt><dd>${c.limit === null ? "—" : usd(c.limit)}</dd></div><div><dt>Uso no mês</dt><dd>${usd(c.usage_monthly)}</dd></div><div><dt>Uso hoje</dt><dd>${usd(c.usage_daily)}</dd></div></dl>
+    ${pct === null ? "" : `<div style="margin-top:18px"><span class="meter ${pct >= 90 ? "bad" : pct >= 75 ? "warn" : ""}"><i style="width:${pct.toFixed(1)}%"></i></span><div class="meter-t"><span>${esc(F.pct.format(pct / 100))} do limite usado</span><span>${c.reset ? "renova: " + esc(c.reset) : ""}</span></div></div>`}`;
+}
+
+async function load_credit() {
+  try {
+    S.credit = await api("/api/admin/openrouter/credit", undefined, { quiet: true });
+  } catch (err) {
+    S.credit = { error: err.message };
+  }
+  const b = $("#credit-b");
+  if (b) b.innerHTML = credit_view();
+}
+
+// Modelos
+// -------
+
+RENDER.modelos = async (t) => {
+  const s = await api("/api/admin/settings");
+  if (t !== NAV) return;
+  S.settings = s;
+  paint_models();
+};
+
+const parse_pick = (l) => { const [vendor, model, effort, speed] = String(l || "").split(":"); return { vendor, model, effort, speed }; };
+
+function paint_models() {
+  const s = S.settings;
+  const labels = (s.models.labels || Object.keys(MODELS)).filter((l) => MODELS[l]);
+  const pick = parse_pick(s.models.pick), comp = parse_pick(s.models.compactor);
+  const rate = (r) => F.usd3.format(r);
+  const opts = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join("");
+  const offered = labels.filter((l) => s.models.offer.includes(l));
+  view().innerHTML = head("Modelos", "O que os chats podem usar, o padrão de cada chat novo e quem escreve os resumos da memória.") + `
+    <form class="card" data-form="offer">
+      <div class="ch"><div><h2>Modelos oferecidos</h2><p>Quem usa o app só pode escolher entre estes.</p></div><button class="btn primary sm">Salvar</button></div>
+      <div class="models">${labels.map((l) => { const M = MODELS[l]; return `<label class="mcard"><input type="checkbox" name="offer" value="${esc(l)}" ${s.models.offer.includes(l) ? "checked" : ""}><b>${M.name}</b><span>${M.blurb}</span>
+        <dl><dt>Entrada</dt><dd>${rate(M.rate[0])}</dd><dt>Saída</dt><dd>${rate(M.rate[3])}</dd><dt>Cache (leitura)</dt><dd>${rate(M.rate[2])}</dd><dt>Velocidades</dt><dd>${M.speeds.length > 1 ? "normal, rápida" : "normal"}</dd></dl></label>`; }).join("")}</div>
+      <div class="foot-note" style="margin-top:14px">Preços de tabela em US$ por milhão de tokens.</div>
+    </form>
+    <div class="grid g2">
+      <form class="card" data-form="pick">
+        <div class="ch"><div><h2>Padrão para chats novos</h2><p>Também vale para chats cujo modelo salvo deixou de ser oferecido.</p></div></div>
+        <div class="picks">
+          <label class="field"><span>Modelo</span><select class="in" name="model" data-act="pick-model">${opts(offered.map((l) => [l, MODELS[l].name]), pick.model)}</select></label>
+          <label class="field"><span>Esforço</span><select class="in" name="effort">${opts(EFFORTS, pick.effort)}</select></label>
+          <label class="field"><span>Velocidade</span><select class="in" name="speed">${opts((MODELS[pick.model]?.speeds || ["slow"]).map((v) => [v, SPEEDS[v]]), pick.speed)}</select></label>
+        </div>
+        <div class="row end" style="margin-top:18px"><button class="btn primary sm">Salvar padrão</button></div>
+      </form>
+      <form class="card" data-form="compactor">
+        <div class="ch"><div><h2>Resumos da memória</h2><p>O modelo que comprime as mensagens na árvore de memória. Roda muito; um modelo barato basta.</p></div></div>
+        <div class="picks" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <label class="field"><span>Modelo</span><select class="in" name="model">${opts(labels.map((l) => [l, MODELS[l].name]), comp.model)}</select></label>
+          <label class="field"><span>Esforço</span><select class="in" name="effort">${opts(EFFORTS, comp.effort)}</select></label>
+        </div>
+        <div class="row end" style="margin-top:18px"><button class="btn primary sm">Salvar</button></div>
+      </form>
+    </div>
+    <form class="card" data-form="slugs">
+      <div class="ch"><div><h2>Nomes na OpenRouter</h2><p>Só mude se a OpenRouter renomear um modelo. Em branco, usa o nome padrão (em cinza).</p></div><button class="btn primary sm">Salvar</button></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Id lógico</th><th>Slug na OpenRouter</th></tr></thead><tbody>
+        ${Object.values(MODELS).map((M) => `<tr><td class="mono">${M.id}</td><td><input class="in mono" name="${M.id}" aria-label="Slug para ${M.id}" placeholder="${M.slug}" value="${esc(s.slugs[M.id] || "")}" spellcheck="false" autocomplete="off"></td></tr>`).join("")}
+      </tbody></table></div>
+    </form>
+    <div class="card">
+      <div class="ch"><div><h2>Tabela de preços</h2><p>US$ por milhão de tokens. A velocidade rápida do Opus custa o dobro. Busca na web: US$ 0,01 por busca.</p></div></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Modelo</th><th class="n">Entrada</th><th class="n">Escrita de cache</th><th class="n">Leitura de cache</th><th class="n">Saída</th></tr></thead><tbody>
+        ${Object.values(MODELS).map((M) => `<tr><td><b>${M.name}</b> <span class="mono" style="color:var(--muted)">${M.id}</span></td>${M.rate.map((r) => `<td class="n">${esc(F.usd3.format(r))}</td>`).join("")}</tr>`).join("")}
+      </tbody></table></div>
+    </div>`;
+}
+
+// Push
+// ----
+
+RENDER.push = async (t) => {
+  const [s, u] = await Promise.all([api("/api/admin/settings"), api("/api/admin/users")]);
+  if (t !== NAV) return;
+  S.settings = s;
+  S.users = u;
+  paint_push();
+};
+
+// the status: what POST /api/admin/push last said, else read from the
+// settings (google-services.json is not secret) and the users' counts
+function push_status() {
+  const s = S.settings.fcm;
+  let project = null, packages = [];
+  try {
+    const g = JSON.parse(s.google_services || "null");
+    project = g?.project_info?.project_id ?? null;
+    packages = (g?.client || []).map((c) => c?.client_info?.android_client_info?.package_name).filter(Boolean);
+  } catch {}
+  const users = S.users?.users || [];
+  const derived = {
+    configured: s.service_account.set && !!project, project, client_email: s.service_account.client_email, package: s.package, style: s.style,
+    tokens: sum(users.map((u) => u.fcm_tokens)), users: users.filter((u) => u.fcm_tokens > 0).length,
+    problems: project && packages.length && !packages.includes(s.package) ? [`O google-services.json não tem o pacote ${s.package} (tem: ${packages.join(", ")}).`] : [],
+  };
+  return { ...derived, ...(S.push || {}), tokens: S.push?.tokens ?? derived.tokens, users: S.push?.users ?? derived.users };
+}
+
+function paint_push() {
+  const s = S.settings.fcm, st = push_status();
+  const users = (S.users?.users || []).filter((u) => u.fcm_tokens > 0);
+  view().innerHTML = head("Push", "Notificações no Android pelo Firebase Cloud Messaging, mesmo com o app fechado.") + `
+    <div class="card">
+      <div class="ch"><div class="row" style="gap:14px"><span class="deflim" style="padding:0"><span class="ico" style="${st.configured ? "background:rgba(15,159,110,.1);color:var(--jade-ink)" : ""}">${ic(st.configured ? "check" : "bell")}</span></span><div><h2>${st.configured ? "Push configurado" : "Push não configurado"}</h2><p>${st.configured ? "O servidor avisa o app quando o Elumem termina de responder." : "Envie os dois arquivos do Firebase abaixo."}</p></div></div><span class="chip ${st.configured ? "ok" : "warn"}">${st.configured ? "Ativo" : "Pendente"}</span></div>
+      <dl class="facts">
+        <div><dt>Projeto Firebase</dt><dd class="s mono">${esc(st.project || "—")}</dd></div>
+        <div><dt>Aparelhos registrados</dt><dd>${esc(F.int.format(st.tokens || 0))}</dd></div>
+        <div><dt>Usuários com push</dt><dd>${esc(F.int.format(st.users || 0))}</dd></div>
+        <div class="wide"><dt>Conta de serviço</dt><dd class="s mono" title="${esc(st.client_email || "")}">${esc(st.client_email || "—")}</dd></div>
+        <div><dt>ID da chave</dt><dd class="s mono">${esc(s.service_account.key_id || "—")}</dd></div>
+      </dl>
+      ${(st.problems || []).length ? `<div class="problems" role="alert">${st.problems.map((p) => `<div>${esc(p)}</div>`).join("")}</div>` : ""}
+    </div>
+    <div class="card">
+      <div class="ch"><div><h2>Arquivos do Firebase</h2><p>Lidos aqui no navegador e enviados como texto. A chave privada nunca volta para a página.</p></div></div>
+      <div class="drops">
+        ${drop("service_account", "service-account.json", s.service_account.set ? "Enviado: " + (s.service_account.client_email || "conta de serviço") : "Configurações do projeto → Contas de serviço → Gerar nova chave privada", s.service_account.set)}
+        ${drop("google_services", "google-services.json", st.project ? "Enviado: projeto " + st.project : "Configurações do projeto → Seus apps → app Android → baixar", !!st.project)}
+      </div>
+    </div>
+    <div class="grid g2">
+      <form class="card" data-form="push-cfg">
+        <div class="ch"><div><h2>App e estilo</h2><p>O pacote precisa ser o mesmo registrado no Firebase.</p></div></div>
+        <div class="stack">
+          <label class="field"><span>Pacote Android</span><input class="in mono" name="package" value="${esc(s.package)}" spellcheck="false" autocomplete="off"></label>
+          <div class="field"><span>Estilo</span>
+            <div class="radios" role="radiogroup" aria-label="Estilo da notificação">
+              <label class="radio"><input type="radio" name="style" value="data" ${s.style === "data" ? "checked" : ""}><span><b>Conversa do app</b><small>O app monta a notificação como conversa, com "Responder", e não avisa com o chat aberto. Recomendado.</small></span><span></span></label>
+              <label class="radio"><input type="radio" name="style" value="notification" ${s.style === "notification" ? "checked" : ""}><span><b>Notificação do sistema</b><small>O Android mostra uma notificação simples, sem "Responder". Use se algum aparelho não receber a outra.</small></span><span></span></label>
+            </div></div>
+          <div class="row end" style="margin:0"><button class="btn primary sm">Salvar</button></div>
+        </div>
+      </form>
+      <div class="card">
+        <div class="ch"><div><h2>Enviar notificação de teste</h2><p>Manda "Teste de notificação do Elumem" para todos os aparelhos da pessoa.</p></div></div>
+        <form data-form="push-test" class="stack">
+          <label class="field"><span>Para</span><select class="in" name="user" ${users.length ? "" : "disabled"}>${users.length ? users.map((u) => `<option value="${esc(u.id)}" ${u.id === S.me.id ? "selected" : ""}>${esc(display(u))} (${u.fcm_tokens} ${u.fcm_tokens === 1 ? "aparelho" : "aparelhos"})</option>`).join("") : "<option>Nenhum aparelho registrado</option>"}</select></label>
+          <div class="row end" style="margin:0"><button class="btn primary sm" ${users.length && st.configured ? "" : "disabled"}>${ic("bell")}Enviar teste</button></div>
+          <div id="push-res"></div>
+        </form>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch"><div><h2>Como configurar</h2><p>Uma vez só, no console do Firebase.</p></div><a class="btn sm ghost" href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer">Abrir console</a></div>
+      <ol class="steps">
+        <li><span><b>Crie um projeto</b> no console do Firebase (o Google Analytics é opcional).</span></li>
+        <li><span><b>Adicione um app Android</b> com o pacote <span class="mono">${esc(s.package)}</span> e baixe o <span class="mono">google-services.json</span>. Ele também vai no app, em <span class="mono">android/app/</span>.</span></li>
+        <li><span>Em <b>Configurações do projeto → Contas de serviço</b>, clique em <b>Gerar nova chave privada</b>. Guarde o arquivo com cuidado: ele dá acesso ao envio de push.</span></li>
+        <li><span><b>Envie os dois arquivos</b> acima, abra o app no celular, entre, e use <b>Enviar teste</b>.</span></li>
+      </ol>
+    </div>`;
+}
+
+function drop(field, name, sub, done) {
+  return `<label class="drop ${done ? "done" : ""}" data-drop="${field}">
+    <input type="file" accept=".json,application/json" data-file="${field}" aria-label="Escolher ${name}">
+    <span class="ico">${ic(done ? "check" : "upload")}</span><b class="mono">${name}</b><small>${esc(sub)}</small><small style="color:var(--accent-ink);font-weight:650">${done ? "Clique ou arraste para substituir" : "Clique ou arraste o arquivo aqui"}</small></label>`;
+}
+
+async function push_file(field, file) {
+  if (!file) return;
+  if (file.size > 256 * 1024) {
+    toast("Arquivo grande demais para ser o do Firebase.", "bad");
+    return;
+  }
+  const text = await file.text();
+  try {
+    JSON.parse(text);
+  } catch {
+    toast(file.name + " não é um JSON válido.", "bad");
+    return;
+  }
+  const out = await api("/api/admin/push", { [field]: text });
+  S.push = out.push;
+  S.settings = await api("/api/admin/settings");
+  paint_push();
+  toast(field === "service_account" ? "Conta de serviço salva." : "google-services.json salvo.");
+}
+
+// Histórico
+// ---------
+
+async function open_log() {
+  $("#menu")?.classList.remove("on");
+  const d = open_layer("drawer", `<div class="dh"><div class="t"><h2>Histórico</h2><small>O que os administradores mudaram, do mais recente ao mais antigo.</small></div><button class="btn icon ghost" data-act="close" aria-label="Fechar">${ic("x")}</button></div><div class="db"><div class="sk" style="height:300px"></div></div>`, "Histórico");
+  try {
+    const { log } = await api("/api/admin/log?limit=100");
+    $(".db", d.box).innerHTML = log.length ? `<div class="card"><div class="log">${log.map((e) => `<div class="e"><div><div>${esc(e.what)}</div><small><b>${esc(e.by || "sistema")}</b> · ${esc(ago(e.at))} · ${esc(F.dt.format(e.at))}</small></div></div>`).join("")}</div></div>` : `<div class="card empty"><b>Nada por aqui ainda.</b>As mudanças feitas no painel aparecem aqui.</div>`;
+  } catch {
+    close_layer(d);
+  }
+}
+
+// Actions
+// =======
+
+const usd_in = (v) => { const n = Number(String(v).replace(/\s|US\$/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")); return Number.isFinite(n) && n >= 0 ? Math.round(n * 1e6) : null; };
+
+async function busy(btn, fn) {
+  btn?.classList.add("busy");
+  try {
+    return await fn();
+  } catch {
+    return undefined;
+  } finally {
+    btn?.classList.remove("busy");
+  }
+}
+
+async function user_post(path, body, ok) {
+  const d = S.drawer_item;
+  const out = await api("/api/admin/users/" + encodeURIComponent(d.uid) + path, body);
+  if (ok) toast(ok);
+  await refresh_user(d);
+  reload_users();
+  return out;
+}
+
+async function reload_users() {
+  if (location.hash.slice(1) !== "usuarios" || !$("#ulist")) return;
+  try {
+    S.users = await api("/api/admin/users", undefined, { quiet: true });
+    draw_users();
+    $("#deflim").innerHTML = deflim_view(S.users.default_limit_micros);
+  } catch {}
+}
+
+const ACT = {
+  retry: () => route(),
+  close: () => close_layer(),
+  "close-modal": () => close_layer(),
+  log: () => open_log(),
+  logout: async () => {
+    if (!MOCK) await fetch("/api/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+    location.reload();
+  },
+  chart: (b) => { S.chart = b.dataset.v; RENDER.visao(NAV); },
+  days: async (b) => { S.days = +b.dataset.v; await RENDER.visao(NAV); },
+  filter: (b) => { S.filter = b.dataset.v; draw_users(); },
+  "open-user": (b) => open_user(b.dataset.id),
+  "new-user": () => new_user(),
+  "edit-deflim": () => { $("#deflim").innerHTML = deflim_edit(S.users.default_limit_micros); $("#deflim [autofocus]")?.focus(); },
+  "cancel-deflim": () => { $("#deflim").innerHTML = deflim_view(S.users.default_limit_micros); },
+  period: (b) => { S.period = b.dataset.v; $("#usage", S.drawer_item.box).innerHTML = usage_view(S.detail); $(`#usage [data-v="${S.period}"]`, S.drawer_item.box)?.focus(); },
+  code: async (b) => busy(b, async () => { const c = await user_post("/code", {}, null); show_code(S.detail.user.login, c); }),
+  block: async (b) => {
+    const u = S.detail.user;
+    if (!u.blocked && !(await confirm_box({ title: "Bloquear " + display(u) + "?", body: "A mensagem em andamento para e nada novo é aceito até você desbloquear. O chat e as sessões continuam.", ok: "Bloquear", danger: true }))) return;
+    await busy(b, () => user_post("", { blocked: !u.blocked }, u.blocked ? "Desbloqueado." : "Bloqueado."));
+  },
+  admin: async (b) => {
+    const u = S.detail.user;
+    if (!(await confirm_box({ title: u.admin ? "Remover o admin de " + display(u) + "?" : "Tornar " + display(u) + " administrador?", body: u.admin ? "A pessoa deixa de abrir este painel." : "A pessoa poderá abrir este painel, ver o uso de todos e trocar as chaves.", ok: u.admin ? "Remover" : "Tornar admin" }))) return;
+    await busy(b, () => user_post("", { admin: !u.admin }, "Feito."));
+  },
+  limkind: (b) => {
+    b.closest(".seg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
+    const own = $("#limown", S.drawer_item.box);
+    own.hidden = b.dataset.v !== "own";
+    if (!own.hidden) $("input", own).focus();
+  },
+  revoke: async (b) => {
+    if (!(await confirm_box({ title: "Encerrar esta sessão?", body: "O aparelho sai na hora e precisa de um código novo para entrar.", ok: "Encerrar", danger: true }))) return;
+    await busy(b, async () => { const r = await user_post("/revoke", { sid: b.dataset.sid }, null); toast(r.revoked ? "Sessão encerrada." : "A sessão já tinha acabado."); });
+  },
+  "revoke-all": async (b) => {
+    if (!(await confirm_box({ title: "Encerrar todas as sessões?", body: "Todos os aparelhos de " + esc(display(S.detail.user)) + " saem na hora.", ok: "Encerrar todas", danger: true }))) return;
+    await busy(b, async () => { const r = await user_post("/revoke", {}, null); toast(r.revoked + (r.revoked === 1 ? " sessão encerrada." : " sessões encerradas.")); });
+  },
+  delete: async (b) => {
+    const u = S.detail.user;
+    if (!(await confirm_box({ title: "Apagar " + display(u) + " para sempre?", body: "A conta, o chat e toda a memória dessa pessoa somem do servidor. Não dá para desfazer.", ok: "Apagar para sempre", danger: true, typed: u.login }))) return;
+    await busy(b, async () => {
+      await api("/api/admin/users/" + encodeURIComponent(u.id) + "/delete", { confirm: u.login });
+      toast(display(u) + " foi apagado.");
+      close_layer(S.drawer_item);
+      reload_users();
+    });
+  },
+  mode: async (b) => {
+    const v = b.dataset.v, s = S.settings;
+    if (v === s.mode) return;
+    if (!s.keys[v].set && !(await confirm_box({ title: "Mudar sem chave?", body: "Não há chave " + (v === "openrouter" ? "OpenRouter" : "Anthropic") + " configurada: as próximas mensagens vão falhar até você adicionar uma.", ok: "Mudar mesmo assim", danger: true }))) return;
+    await busy(b, () => settings_set({ "provider.mode": v }, "Agora em " + (v === "openrouter" ? "OpenRouter" : "Anthropic direto") + ". Vale na próxima mensagem."));
+    paint_provider();
+  },
+  "key-edit": (b) => {
+    const k = b.dataset.k, card = $("#key-" + k);
+    $(".row", card).outerHTML = `<form data-form="key" data-k="${k}"><label class="field"><span class="sr">Nova chave</span><input class="in mono" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="Cole a nova chave" required></label><div class="row end" style="margin:0"><button type="button" class="btn ghost sm" data-act="key-cancel">Cancelar</button><button class="btn primary sm">Salvar chave</button></div></form>`;
+    $("input", card).focus();
+  },
+  "key-cancel": () => paint_provider(),
+  "key-del": async (b) => {
+    const k = b.dataset.k;
+    if (!(await confirm_box({ title: "Remover a chave do painel?", body: "O servidor volta a usar a variável de ambiente, se houver uma.", ok: "Remover", danger: true }))) return;
+    await busy(b, () => settings_set({ ["key." + k]: null }, "Chave removida."));
+    paint_provider();
+  },
+  test: async (b) => busy(b, async () => {
+    const mode = b.dataset.v;
+    b.textContent = "Testando…";
+    let r;
+    try {
+      r = await api("/api/admin/provider/test", { mode }, { quiet: true });
+    } catch (err) {
+      r = { ok: false, mode, ms: 0, model: "", error: err.message };
+    }
+    S.tests[mode] = { ok: r.ok, ms: r.ms, model: r.model, error: r.error, at: Date.now() };
+    localStorage.setItem("elumem.tests", JSON.stringify(S.tests));
+    if (r.credit) S.credit = r.credit;
+    toast(r.ok ? "Conexão ok em " + F.int.format(r.ms) + " ms." : "Falhou: " + (r.error || "sem resposta"), r.ok ? "ok" : "bad");
+    paint_provider();
+    topbar_mode();
+  }),
+  credit: (b) => busy(b, load_credit),
+  pin: async (b) => { await busy(b, () => settings_set({ "openrouter.pin": S.settings.pin ? "0" : "1" }, "Salvo.")); paint_provider(); },
+  web: async (b) => { await busy(b, () => settings_set({ "openrouter.web": b.dataset.v }, "Salvo.")); paint_provider(); },
+  "fx-del": async () => { await settings_set({ "fx.brl": null }, "Cotação removida."); S.fx = null; paint_provider(); },
+};
+
+// forms: one submit handler, by data-form
+const FORM = {
+  deflim: async (f) => {
+    const micros = f.unl.checked ? -1 : usd_in(f.usd.value);
+    if (micros === null) return toast("Valor inválido.", "bad");
+    await settings_set({ "limit.default_micros": String(micros) }, "Limite padrão salvo.");
+    S.users.default_limit_micros = micros;
+    reload_users();
+    $("#deflim").innerHTML = deflim_view(micros);
+  },
+  limit: async (f) => {
+    const kind = $('[aria-checked="true"]', f).dataset.v;
+    const micros = kind === "default" ? null : kind === "unl" ? -1 : usd_in(f.usd.value);
+    if (kind === "own" && micros === null) return toast("Valor inválido.", "bad");
+    await user_post("", { limit_micros: micros }, "Limite salvo.");
+  },
+  profile: async (f) => { await user_post("", { name: f.name.value.trim(), note: f.note.value.trim() }, "Salvo."); },
+  "new-user": async (f) => {
+    const lim = f.lim.value;
+    const body = { login: f.login.value.trim().toLowerCase(), name: f.name.value.trim(), admin: f.admin.checked, limit_micros: lim === "default" ? null : lim === "unl" ? -1 : +lim * 1e6, note: f.note.value.trim() };
+    const out = await api("/api/admin/users", body);
+    close_layer();
+    show_code(out.user.login, out.code);
+    reload_users();
+  },
+  key: async (f) => {
+    const value = f.key.value.trim();
+    if (!value) return;
+    await settings_set({ ["key." + f.dataset.k]: value }, "Chave salva.");
+    f.key.value = "";
+    paint_provider();
+  },
+  fx: async (f) => {
+    const v = f.fx.value.trim().replace(",", ".");
+    if (!(Number(v) > 0)) return toast("Cotação inválida.", "bad");
+    await settings_set({ "fx.brl": v }, "Cotação salva.");
+    paint_provider();
+  },
+  offer: async (f) => {
+    const offer = [...f.querySelectorAll('[name="offer"]:checked')].map((x) => x.value);
+    if (!offer.length) return toast("Ofereça pelo menos um modelo.", "bad");
+    // the default must stay offered: one left out gives way to the first offered
+    const changes = { "models.offer": offer.join(",") };
+    const was = parse_pick(S.settings.models.pick).model;
+    if (!offer.includes(was)) changes["models.pick"] = ["claude-api", offer[0], "medium", "slow"].join(":");
+    await settings_set(changes, changes["models.pick"] ? "Modelos salvos; o padrão passou a ser " + (MODELS[offer[0]]?.name || offer[0]) + "." : "Modelos oferecidos salvos.");
+    paint_models();
+  },
+  pick: async (f) => {
+    await settings_set({ "models.pick": ["claude-api", f.model.value, f.effort.value, f.speed.value].join(":") }, "Padrão salvo.");
+    paint_models();
+  },
+  compactor: async (f) => {
+    await settings_set({ "models.compactor": ["claude-api", f.model.value, f.effort.value, "slow"].join(":") }, "Modelo dos resumos salvo.");
+    paint_models();
+  },
+  slugs: async (f) => {
+    const out = {};
+    f.querySelectorAll("input").forEach((i) => { if (i.value.trim()) out[i.name] = i.value.trim(); });
+    await settings_set({ "openrouter.slugs": Object.keys(out).length ? JSON.stringify(out) : null }, "Nomes salvos.");
+    paint_models();
+  },
+  "push-cfg": async (f) => {
+    const out = await api("/api/admin/push", { package: f.package.value.trim(), style: f.style.value });
+    S.push = out.push;
+    S.settings = await api("/api/admin/settings");
+    paint_push();
+    toast("Salvo.");
+  },
+  "push-test": async (f) => {
+    const { results } = await api("/api/admin/push/test", { user: f.user.value });
+    $("#push-res").innerHTML = results.length ? `<div class="card" style="padding:6px 16px;box-shadow:none;background:var(--well)">${results.map((r) => `<div class="res ${r.ok ? "ok" : "bad"}" style="padding:8px 0">${ic(r.ok ? "check" : "alert")}<span class="mono">${esc(r.token)}</span><span>${r.ok ? "entregue ao Firebase" : esc(r.error || "HTTP " + r.status)}</span></div>`).join("")}</div>` : `<div class="lead">Essa pessoa não tem aparelho registrado.</div>`;
+    toast(results.every((r) => r.ok) && results.length ? "Notificação enviada." : "Alguns envios falharam.", results.every((r) => r.ok) && results.length ? "ok" : "bad");
+  },
+};
+
+document.addEventListener("click", (e) => {
+  const meb = e.target.closest("#me-btn");
+  const menu = $("#menu");
+  if (meb) {
+    const on = menu.classList.toggle("on");
+    meb.setAttribute("aria-expanded", String(on));
+    return;
+  }
+  if (menu && !e.target.closest("#menu")) {
+    menu.classList.remove("on");
+    $("#me-btn")?.setAttribute("aria-expanded", "false");
+  }
+  const b = e.target.closest("[data-act]");
+  if (b && ACT[b.dataset.act] && !(b.tagName === "INPUT")) {
+    e.preventDefault();
+    ACT[b.dataset.act](b, e);
+  }
+});
+
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset.act === "voice") {
+    settings_set({ "voice.transcriber": t.value }, "Transcrição salva.").then(() => paint_provider()).catch(() => paint_provider());
+  } else if (t.dataset.act === "pick-model") {
+    const sp = t.form.speed, cur = sp.value;
+    sp.innerHTML = (MODELS[t.value]?.speeds || ["slow"]).map((v) => `<option value="${v}" ${v === cur ? "selected" : ""}>${SPEEDS[v]}</option>`).join("");
+  } else if (t.dataset.file) {
+    push_file(t.dataset.file, t.files[0]);
+    t.value = "";
+  }
+});
+
+document.addEventListener("submit", async (e) => {
+  const f = e.target.closest("[data-form]");
+  if (!f || !FORM[f.dataset.form]) return;
+  e.preventDefault();
+  const btn = f.querySelector("button:not([type=button])");
+  await busy(btn, () => FORM[f.dataset.form](f));
+});
+
+document.addEventListener("input", (e) => {
+  if (e.target.id === "q") {
+    S.q = e.target.value;
+    draw_users();
+  }
+});
+
+for (const ev of ["dragover", "dragleave", "drop"]) {
+  document.addEventListener(ev, (e) => {
+    const z = e.target.closest?.("[data-drop]");
+    if (!z) return;
+    e.preventDefault();
+    z.classList.toggle("over", ev === "dragover");
+    if (ev === "drop") push_file(z.dataset.drop, e.dataTransfer.files[0]);
+  });
+}
+
+// keys: g + letter to a section, / to search users, Esc closes the top layer
+let G = 0;
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if ($("#menu")?.classList.contains("on")) {
+      $("#menu").classList.remove("on");
+      $("#me-btn").focus();
+    } else if (STACK.length) {
+      close_layer();
+    }
+    return;
+  }
+  if (e.key === "Tab" && STACK.length) {
+    const box = STACK[STACK.length - 1].box;
+    const f = [...box.querySelectorAll('button:not([disabled]), [href], input:not([type=hidden]), select, textarea, [tabindex="0"]')].filter((x) => x.offsetParent !== null);
+    if (f.length && e.shiftKey && (document.activeElement === f[0] || document.activeElement === box)) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (f.length && !e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    return;
+  }
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || e.metaKey || e.ctrlKey || e.altKey;
+  if (typing || STACK.length || !S.me) return;
+  if (e.key === "/") {
+    e.preventDefault();
+    if (location.hash !== "#usuarios") {
+      location.hash = "#usuarios";
+      setTimeout(() => $("#q")?.focus(), 350);
+    } else {
+      $("#q")?.focus();
+    }
+    return;
+  }
+  if (e.key === "g") {
+    G = Date.now();
+    return;
+  }
+  if (Date.now() - G < 1200) {
+    const hit = SECTIONS.find(([, , , k]) => k === e.key);
+    G = 0;
+    if (hit) location.hash = "#" + hit[0];
+  }
+});
+
+let RESIZE = 0;
+addEventListener("resize", () => {
+  clearTimeout(RESIZE);
+  RESIZE = setTimeout(() => { const el = $("#daily"); if (el && S.overview) daily(el, S.overview.series, S.chart); }, 150);
+});
+
+// Gate: sign-in and not-admin
+// ===========================
+
+function gate(kind, text) {
+  app.removeAttribute("aria-busy");
+  if (kind === "notadmin") {
+    app.innerHTML = `<main class="gate"><div class="card">${orb("lg")}<h1>Esta conta não é de administrador.</h1><p>Você entrou no Elumem, mas só administradores abrem este painel.</p><button class="btn primary" data-act="logout">Sair</button><div class="fine"><a href="/">Abrir o chat</a></div></div></main>`;
+    return;
+  }
+  if (kind === "offline") {
+    app.innerHTML = `<main class="gate"><div class="card">${orb("lg")}<h1>Sem resposta do servidor</h1><p>${esc(text)}</p><button class="btn primary" onclick="location.reload()">Tentar de novo</button></div></main>`;
+    return;
+  }
+  app.innerHTML = `<main class="gate"><div class="card">
+      ${orb("lg")}
+      <span class="word">elumem</span>
+      <h1>Entrar no painel</h1>
+      <p>Digite o código de acesso de administrador.</p>
+      <form id="signin" novalidate>
+        <label class="sr" for="code">Código de acesso</label>
+        <input class="in codein" id="code" name="code" placeholder="XXXX-XXXX" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" inputmode="text" maxlength="12" autofocus>
+        <button class="btn primary" id="go">Entrar</button>
+        <div class="err" id="err" role="alert"></div>
+      </form>
+      <div class="fine">O código aparece nos logs do servidor na primeira vez, ou com <span class="mono">bun Cli.ts code &lt;login&gt;</span>. Entrar aqui também abre o <a href="/">chat</a> neste navegador.</div>
+    </div></main>`;
+  const input = $("#code");
+  input.focus();
+  input.addEventListener("input", () => {
+    const raw = input.value.toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 8);
+    input.value = raw.length > 4 ? raw.slice(0, 4) + "-" + raw.slice(4) : raw;
+    $("#err").textContent = "";
+  });
+  $("#signin").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = input.value.trim();
+    if (code.replace(/-/g, "").length !== 8) {
+      $("#err").textContent = "O código tem 8 letras e números.";
+      return;
+    }
+    const go = $("#go");
+    go.classList.add("busy");
+    go.textContent = "Entrando…";
+    try {
+      if (MOCK) {
+        location.search = "?mock=1";
+        return;
+      }
+      const res = await fetch("/api/code", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, device: "Painel admin (" + (navigator.platform || "navegador") + ")", web: true }) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Não deu para entrar.");
+      location.reload();
+    } catch (err) {
+      $("#err").textContent = err.message === "Failed to fetch" ? "Sem conexão com o servidor." : err.message;
+      go.classList.remove("busy");
+      go.textContent = "Entrar";
+      input.select();
+    }
+  });
+}
+
+// Boot
+// ====
+
+async function boot() {
+  try {
+    S.me = await api("/api/admin/me", undefined, { quiet: true });
+  } catch (err) {
+    return gate(err.status === 403 ? "notadmin" : err.status === 401 ? "signin" : "offline", err.message);
+  }
+  shell();
+  api("/api/admin/settings", undefined, { quiet: true }).then((s) => { S.settings ??= s; S.fx ??= s.fx_brl; topbar_mode(); }).catch(() => {});
+  addEventListener("hashchange", route);
+  if (MOCK && Q.get("chart")) S.chart = Q.get("chart");
+  await route();
+  if (MOCK && Q.get("tip")) $(`#daily .col[data-i="${Q.get("tip")}"] rect:last-child`)?.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+  if (MOCK && Q.get("open")) open_user(Q.get("open"));
+  if (MOCK && Q.has("log")) open_log();
+  if (MOCK && Q.has("code")) show_code("ana", { code: "K7QM-4XP9", expires: Date.now() + 7 * 864e5 });
+}
+
+// Mock (?mock=1): sample data for visual checks; nothing leaves the page
+// ======================================================================
+
+let MDB = null;
+async function mock(path, body) {
+  await new Promise((r) => setTimeout(r, 60));
+  if (Q.get("mock") === "signin") throw Object.assign(new Error("Entre primeiro."), { status: 401 });
+  MDB ??= mock_db();
+  const [p, qs] = path.split("?");
+  const m = p.match(/^\/api\/admin\/users\/(\w+)(\/\w+)?$/);
+  if (p === "/api/admin/me") return { id: "1", login: "paulo", name: "Paulo" };
+  if (p === "/api/admin/overview") return MDB.overview(+new URLSearchParams(qs).get("days") || 30);
+  if (p === "/api/admin/users" && !body) return { default_limit_micros: MDB.settings.limit ?? -1, users: MDB.users };
+  if (p === "/api/admin/users") return { user: { ...MDB.users[1], id: "9", login: body.login, name: body.name }, code: { code: "R4TW-8NJ2", expires: Date.now() + 7 * 864e5 } };
+  if (m && m[2] === "/code") return { code: "K7QM-4XP9", expires: Date.now() + 7 * 864e5 };
+  if (m && m[2] === "/revoke") return { revoked: 1 };
+  if (m && m[2]) return { ok: true };
+  if (m && body) { Object.assign(MDB.users.find((u) => u.id === m[1]), body); }
+  if (m) return MDB.detail(m[1]);
+  if (p === "/api/admin/settings") {
+    const c = body?.changes || {}, s = MDB.settings;
+    if (c["provider.mode"]) s.mode = c["provider.mode"];
+    if (c["openrouter.pin"]) s.pin = c["openrouter.pin"] === "1";
+    if (c["openrouter.web"]) s.web = c["openrouter.web"];
+    if (c["voice.transcriber"]) s.voice_set = c["voice.transcriber"];
+    if (c["limit.default_micros"]) s.limit = +c["limit.default_micros"];
+    return body ? { settings: s } : s;
+  }
+  if (p === "/api/admin/provider/test") return { ok: body.mode !== "openrouter" || MDB.settings.keys.openrouter.set, mode: body.mode, ms: 742, model: "claude-haiku-5-5", reply: "ok" };
+  if (p === "/api/admin/openrouter/credit") return { limit: 50, remaining: 38.42, usage: 11.58, usage_daily: 0.41, usage_monthly: 7.9, reset: "mensal" };
+  if (p === "/api/admin/push/test") return { results: [{ token: "…a91f3c0d", ok: true, status: 200 }, { token: "…77be21aa", ok: false, status: 404, error: "UNREGISTERED" }] };
+  if (p === "/api/admin/push") return { push: null };
+  if (p === "/api/admin/log") return { log: MDB.log };
+  return { ok: true };
+}
+
+function mock_db() {
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const now = Date.now(), DAY = 864e5, M = 60e3;
+  const day = (ms) => new Date(ms - 3 * 3600e3).toISOString().slice(0, 10);
+  const days = Array.from({ length: 90 }, (_, i) => {
+    const k = 89 - i, wk = [0.55, 1, 1.1, 1.05, 1.15, 0.9, 0.5][new Date(now - k * DAY).getDay()];
+    const r = (0.45 + rnd()) * wk * (0.7 + (i / 90) * 0.6);
+    const input = Math.round(42000 * r), cache_write = Math.round(61000 * r), cache_read = Math.round(520000 * r * (0.8 + rnd() * 0.35)), output = Math.round(23000 * r);
+    return { day: day(now - k * DAY), input, cache_write, cache_read, output, micros: Math.round(input * 2 + cache_write * 2.5 + cache_read * 0.1 + output * 10), provider_micros: 0, requests: Math.round(38 * r), users: 1 + Math.round(3 * rnd()) };
+  });
+  const T = (xs) => { const t = { micros: 0, provider_micros: 0, requests: 0, users: 4, input: 0, cache_write: 0, cache_read: 0, output: 0, searches: 3, seconds: 412 }; for (const x of xs) for (const k of ["micros", "requests", "input", "cache_write", "cache_read", "output"]) t[k] += x[k]; return t; };
+  const mstart = day(now).slice(0, 8) + "01";
+  const month = days.slice(-30);
+  const u = (id, login, name, admin, blocked, limit, eff, mon, seen, sessions, fcm, code, note = "") => ({ id, login, name, admin, blocked, limit_micros: limit, effective_limit: eff, note, created: now - 40 * DAY, last_seen: seen, sessions, fcm_tokens: fcm, code_expires: code, today_micros: Math.round(mon / 9), week_micros: Math.round(mon / 3), month_micros: mon, month_requests: Math.round(mon / 14000), pct: eff >= 0 ? Math.round((100 * mon) / eff) : null });
+  const tot = T(month), mt = tot.micros;
+  const users = [
+    u("1", "paulo", "Paulo", true, false, -1, -1, Math.round(mt * 0.44), now - 2 * M, 2, 1, null, "Dono do servidor"),
+    u("3", "bruno.lima", "Bruno Lima", false, false, null, 5e6, Math.round(mt * 0.29), now - 3 * 3600e3, 1, 1, null),
+    u("2", "ana", "Ana Souza", false, false, 1e7, 1e7, Math.round(mt * 0.2), now - 38 * M, 1, 1, null),
+    u("4", "carla@exemplo.com", "Carla Dias", false, true, 1e6, 1e6, Math.round(mt * 0.07), now - 6 * DAY, 1, 0, null, "Pediu pausa até janeiro"),
+    u("5", "diego", "Diego", false, false, null, 5e6, 0, null, 0, 0, now + 5 * DAY),
+  ];
+  return {
+    users,
+    log: [["trocou o modo para Anthropic direto", 25 * M], ["criou o usuário diego", 3 * 3600e3], ["gerou código de acesso para diego", 3 * 3600e3], ["bloqueou carla@exemplo.com", 6 * DAY], ["trocou a chave OpenRouter (…a1b2)", 9 * DAY], ["mudou o limite padrão para US$ 5,00", 12 * DAY]].map(([what, ago]) => ({ at: now - ago, by: "paulo", what })),
+    settings: {
+      mode: "anthropic", pin: true, web: "anthropic", slugs: {}, voice: "openrouter:openai/gpt-transcribe", voice_set: "auto", limit: 5e6, fx_brl: 5.42, at: now,
+      keys: { anthropic: { set: true, source: "painel", hint: "sk-ant-…9f2c" }, openrouter: { set: true, source: "env", hint: "sk-or-…a1b2" }, openai: { set: false, source: "none", hint: "" } },
+      voices: Object.keys(VOICES).filter((v) => v !== "auto" && v !== "off"),
+      models: { offer: ["opus-5.5", "sonnet-5.5", "haiku-5.5"], pick: "claude-api:sonnet-5.5:medium:slow", compactor: "claude-api:haiku-5.5:low:slow", labels: ["opus-5.5", "sonnet-5.5", "haiku-5.5"] },
+      fcm: { service_account: { set: true, source: "painel", hint: "firebase-adminsdk-x1@elumem-app.iam.gserviceaccount.com", client_email: "firebase-adminsdk-x1@elumem-app.iam.gserviceaccount.com", key_id: "…3e9a" }, google_services: JSON.stringify({ project_info: { project_id: "elumem-app" }, client: [{ client_info: { android_client_info: { package_name: "com.paulo.elumem" } } }] }), package: "com.paulo.elumem", style: "notification" },
+    },
+    overview: (n) => ({
+      month: mstart.slice(0, 7), totals: { today: T(days.slice(-1)), week: T(days.slice(-7)), month: tot }, series: days.slice(-n), fx_brl: 5.42, cache_ratio: 0.83,
+      by_kind: [["chat", 0.71], ["compactor", 0.17], ["agent", 0.08], ["voice", 0.03], ["import", 0.01]].map(([kind, f]) => ({ kind, ...T([]), micros: Math.round(tot.micros * f) })),
+      by_model: [["anthropic", "claude-sonnet-5-5", 0.74, 6200], ["anthropic", "claude-haiku-5-5", 0.05, 1900], ["anthropic", "claude-opus-5-5", 0.2, 11800], ["openrouter", "openai/gpt-transcribe", 0.01, 2300]].map(([via, model, f, avg_ms]) => ({ via, model, avg_ms, ...T([]), micros: Math.round(tot.micros * f), requests: Math.round(tot.requests * f), input: Math.round(tot.input * f), cache_read: Math.round(tot.cache_read * f), output: Math.round(tot.output * f), provider_micros: via === "openrouter" ? Math.round(tot.micros * f * 1.05) : 0 })),
+      top_users: users.filter((x) => x.month_micros).sort((a, b) => b.month_micros - a.month_micros).slice(0, 5).map((x) => ({ id: x.id, name: x.name, micros: x.month_micros })),
+      provider: { mode: MDB.settings.mode, pin: true, voice: "openrouter:openai/gpt-transcribe", keys: MDB.settings.keys },
+    }),
+    detail: (id) => {
+      const x = users.find((y) => y.id === id), f = x.month_micros / (tot.micros || 1);
+      const sc = (t) => Object.fromEntries(Object.entries(t).map(([k, v]) => [k, Math.round(v * f)]));
+      return {
+        user: x, usage: { today: sc(T(days.slice(-1))), week: sc(T(days.slice(-7))), month: sc(tot), prev_month: sc(T(days.slice(-60, -30))) },
+        by_kind: [["chat", 0.78], ["compactor", 0.18], ["voice", 0.04]].map(([kind, g]) => ({ kind, micros: Math.round(x.month_micros * g) })),
+        by_model: [["claude-sonnet-5-5", 0.8], ["claude-haiku-5-5", 0.2]].map(([model, g]) => ({ via: "anthropic", model, micros: Math.round(x.month_micros * g) })),
+        series: days.slice(-30).map((d) => ({ ...d, micros: Math.round(d.micros * f) })),
+        sessions: x.sessions ? [{ sid: "a3f9c2d1e0b4f7a8", device: "Pixel 9 · Android 16", created: now - 20 * DAY, last_seen: x.last_seen, fcm: x.fcm_tokens }, ...(x.sessions > 1 ? [{ sid: "9e1d4c7b2a6f0e3d", device: "Painel admin (Win32)", created: now - 2 * DAY, last_seen: now - 5 * M, fcm: 0 }] : [])] : [],
+        code: x.code_expires ? { expires: x.code_expires } : null,
+      };
+    },
+  };
+}
+
+boot();
+</script>
+</body>
+</html>

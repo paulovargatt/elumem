@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- chat view model (com.paulo.elumem.chat) -->
+    <string name="chat_compressing">resumindo…</string>
+    <string name="chat_wait_summaries">Organizando a memória…</string>
+    <string name="chat_wait_model">Pensando…</string>
+
+    <string name="chat_today">Hoje</string>
+    <string name="chat_yesterday">Ontem</string>
+    <string name="chat_this_week">Esta semana</string>
+    <!-- Sunday first, as java.time DayOfWeek.value % 7 -->
+    <string-array name="chat_weekdays_short">
+        <item>dom</item><item>seg</item><item>ter</item><item>qua</item><item>qui</item><item>sex</item><item>sáb</item>
+    </string-array>
+    <string-array name="chat_months_short">
+        <item>jan</item><item>fev</item><item>mar</item><item>abr</item><item>mai</item><item>jun</item>
+        <item>jul</item><item>ago</item><item>set</item><item>out</item><item>nov</item><item>dez</item>
+    </string-array>
+    <string-array name="chat_months_long">
+        <item>Janeiro</item><item>Fevereiro</item><item>Março</item><item>Abril</item><item>Maio</item><item>Junho</item>
+        <item>Julho</item><item>Agosto</item><item>Setembro</item><item>Outubro</item><item>Novembro</item><item>Dezembro</item>
+    </string-array>
+
+    <!-- tool calls -->
+    <string name="chat_tool_zoom">Consultou a memória</string>
+    <string name="chat_tool_zoom_agent">Leu a conversa de %1$s</string>
+    <string name="chat_tool_date">Conferiu a data de uma mensagem</string>
+    <string name="chat_tool_web_search">Buscou na web: %1$s</string>
+    <string name="chat_tool_web_search_bare">Buscou na web</string>
+    <string name="chat_tool_web_fetch">Abriu a página: %1$s</string>
+    <plurals name="chat_tool_spawn">
+        <item quantity="one">Criou %d agente</item>
+        <item quantity="many">Criou %d agentes</item>
+        <item quantity="other">Criou %d agentes</item>
+    </plurals>
+    <string name="chat_tool_tell">Falou com %1$s</string>
+    <string name="chat_tool_shell">Rodou um comando: %1$s</string>
+    <string name="chat_tool_read">Leu %1$s</string>
+    <string name="chat_tool_write">Escreveu %1$s</string>
+    <string name="chat_tool_edit">Editou %1$s</string>
+    <string name="chat_tool_computer">Usou o computador</string>
+    <string name="chat_tool_other">Usou a ferramenta %1$s</string>
+    <string name="chat_tool_result">Resultado</string>
+
+    <!-- server notes, translated from the known English ones -->
+    <string name="chat_note_no_reply">Sem resposta: %1$s. Envie uma mensagem para tentar de novo.</string>
+    <string name="chat_note_stopped_turn">Você interrompeu a resposta.</string>
+    <string name="chat_note_stopped">Você interrompeu: %1$s.</string>
+    <string name="chat_turn_name">a resposta</string>
+    <string name="chat_note_busy_retry">O serviço de IA está ocupado: tentando de novo em %1$s s.</string>
+    <string name="chat_note_restarted">O servidor reiniciou e interrompeu %1$s; nada se perdeu, seguindo daqui.</string>
+    <string name="chat_note_goal_met">Objetivo cumprido.</string>
+    <string name="chat_note_goal_halted">Objetivo cancelado por você.</string>
+    <string name="chat_note_no_goal_check">Não deu para conferir o objetivo: %1$s. Ele continua valendo.</string>
+    <string name="chat_goal_nudge">O objetivo ainda não foi cumprido: continue.</string>
+    <string name="chat_note_no_agent">Agente %1$s não encontrado.</string>
+    <string name="chat_note_too_many">Muitas solicitações: espere um instante.</string>
+    <string name="chat_err_images">Imagens precisam ser PNG, JPEG, GIF ou WEBP.</string>
+    <string name="chat_err_disk_full">O servidor está sem espaço; tente de novo daqui a pouco.</string>
+    <string name="chat_why_busy">o serviço de IA está ocupado ou indisponível agora</string>
+    <string name="chat_why_stopped">interrompido</string>
+    <string name="chat_why_stream_ended">a transmissão terminou antes da hora</string>
+    <string name="chat_cut_off">[interrompido: %1$s]</string>
+    <string name="chat_cut_off_stopped">[interrompido]</string>
+
+    <string name="chat_agent_at_work">%1$s · trabalhando</string>
+    <string name="chat_agent_done">%1$s · concluído</string>
+    <string name="chat_agent_unnamed">Agente</string>
+</resources>

@@ -1,0 +1,12 @@
+# what the image never needs: history, the native apps, tests, local data
+# and secrets (the data dir is a volume; keys live in it or in .env)
+.git
+.tmp
+android
+ios
+node_modules
+*.test.ts
+data
+deploy
+.env
+.env.*

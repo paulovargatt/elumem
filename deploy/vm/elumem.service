@@ -1,0 +1,65 @@
+# Elumem on a VM shared with other services (no Docker)
+# =====================================================
+# One process on 127.0.0.1:8788; the public hostname reaches it through
+# the Cloudflare Tunnel already on the machine (a route to
+# http://localhost:8788). Data in /var/lib/elumem (StateDirectory),
+# settings in /etc/elumem.env (root 600). Capped so a spike never starves
+# the other services.
+
+[Unit]
+Description=Elumem (segundo cérebro)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=elumem
+Group=elumem
+EnvironmentFile=/etc/elumem.env
+Environment=UNII_DIR=/var/lib/elumem
+ExecStart=/opt/elumem/elumem 8788
+Restart=always
+RestartSec=3
+# the server finishes reading paid streams before it stops
+TimeoutStopSec=60
+KillSignal=SIGTERM
+
+StateDirectory=elumem
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/elumem
+
+MemoryMax=400M
+CPUWeight=50
+TasksMax=256
+
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateUsers=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RemoveIPC=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+# the usual set for a service; a call outside it fails (EPERM) rather than
+# killing the process. No MemoryDenyWriteExecute: Bun's JIT writes code.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

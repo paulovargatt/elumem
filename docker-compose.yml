@@ -1,0 +1,53 @@
+# Elumem on a VPS
+# ===============
+# Two services: the server and Caddy in front of it (HTTPS by itself, the
+# WebSocket proxied, X-Forwarded-For set from the real client, which the
+# access-code rate limit counts by). The server binds 127.0.0.1 only, so
+# Caddy joins its network namespace (network_mode) and reaches it on
+# loopback; that is also why the ports are published on `elumem`.
+# Settings come from .env beside this file (deploy/README.md):
+#   ELUMEM_DOMAIN=elumem.seudominio.com.br
+#   ELUMEM_ADMIN=paulo
+#   ANTHROPIC_API_KEY=...      (optional seeds; the admin page overrides them)
+#   OPENROUTER_API_KEY=...
+# ./data must belong to uid 1000 (the image's `bun` user):
+#   mkdir -p data && sudo chown 1000:1000 data
+
+services:
+  elumem:
+    build: .
+    restart: unless-stopped
+    # forwards SIGTERM; the server finishes reading paid streams first
+    init: true
+    stop_grace_period: 60s
+    environment:
+      UNII_SITE: https://${ELUMEM_DOMAIN:?defina ELUMEM_DOMAIN no .env}
+      # login of the admin; a code is printed in the logs while it has no session
+      UNII_ADMIN: ${ELUMEM_ADMIN:-paulo}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - ./data:/data
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    # shares elumem's loopback, so 127.0.0.1:8788 is reachable
+    network_mode: "service:elumem"
+    depends_on:
+      - elumem
+    environment:
+      ELUMEM_DOMAIN: ${ELUMEM_DOMAIN:?defina ELUMEM_DOMAIN no .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

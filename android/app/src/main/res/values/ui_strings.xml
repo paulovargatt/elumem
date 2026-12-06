@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_mark">Elumem</string>
+    <string name="cancel">Cancelar</string>
+    <string name="close">Fechar</string>
+    <string name="open_settings">Abrir ajustes</string>
+    <plurals name="messages_count">
+        <item quantity="one">%d mensagem</item>
+        <item quantity="many">%d mensagens</item>
+        <item quantity="other">%d mensagens</item>
+    </plurals>
+
+    <!-- Entrar -->
+    <string name="signin_tagline">Uma conversa só, que nunca termina e lembra de tudo do seu negócio.</string>
+    <string name="signin_code_label">Código de acesso</string>
+    <string name="signin_code_help">8 caracteres, letras e números</string>
+    <string name="signin_code_short">O código tem 8 caracteres, letras e números.</string>
+    <string name="signin_enter">Entrar</string>
+    <string name="signin_hint">Peça seu código a quem te convidou.</string>
+    <string name="signin_server_label">Servidor</string>
+    <string name="signin_server_help">Só para desenvolvimento. Toque longo na marca para esconder.</string>
+    <string name="signin_server_invalid">Endereço inválido. Comece com http:// ou https://</string>
+    <string name="signin_server_save">Usar este servidor</string>
+    <string name="signin_server_saved">Servidor salvo.</string>
+
+    <!-- Conversa -->
+    <string name="chat_status_ready">Lembra de tudo</string>
+    <string name="chat_status_answering">Respondendo…</string>
+    <string name="chat_status_thinking">Pensando…</string>
+    <string name="chat_status_memory">Procurando na memória…</string>
+    <string name="chat_status_listening">Ouvindo…</string>
+    <string name="chat_status_connecting">Conectando…</string>
+    <string name="chat_status_reconnecting">Reconectando…</string>
+    <string name="chat_status_offline">Sem conexão</string>
+    <string name="chat_hint">Escreva ou pergunte…</string>
+    <string name="chat_disclaimer">Elumem é uma IA e pode errar.</string>
+    <string name="cd_attach">Anexar fotos</string>
+    <string name="cd_mic">Gravar nota de voz</string>
+    <string name="cd_send">Enviar</string>
+    <string name="cd_stop">Parar a resposta</string>
+    <string name="cd_memory">Memória</string>
+    <string name="cd_record">Gravar reunião ou nota longa</string>
+    <string name="cd_settings">Ajustes e conta</string>
+    <string name="cd_remove_image">Remover imagem</string>
+    <string name="cd_message_field">Mensagem para o Elumem</string>
+    <string name="chat_open_block">Abrir bloco</string>
+    <string name="chat_close_block">Fechar bloco</string>
+    <string name="chat_summary_writing">Resumindo…</string>
+    <string name="voice_transcribed">Transcrita · %1$s</string>
+    <string name="voice_see">Ver transcrição</string>
+    <string name="voice_hide">Ocultar</string>
+    <string name="voice_transcribing">Transcrevendo…</string>
+    <string name="cd_voice_note">Nota de voz de %1$s</string>
+    <string name="pending_queued">Na fila · envia quando houver conexão</string>
+    <string name="pending_sending">Enviando…</string>
+    <string name="pending_retry">Tentar de novo</string>
+    <string name="pending_remove">Remover</string>
+    <string name="chat_empty_title">Comece por aqui</string>
+    <string name="chat_empty_body">Conte o que está acontecendo no seu negócio. O Elumem guarda tudo e lembra quando você precisar.</string>
+    <string name="chat_empty_try1">Grave a próxima reunião</string>
+    <string name="chat_empty_try2">Anote uma ideia</string>
+    <string name="chat_empty_try3">Pergunte o que ficou combinado</string>
+    <string name="chat_jump_latest">Ir para a mensagem mais recente</string>
+    <string name="chat_pull_older">Puxe para abrir o bloco anterior</string>
+    <string name="chat_release_older">Solte para abrir</string>
+    <string name="quota_near">Você já usou %1$d%% do limite deste mês.</string>
+    <string name="quota_blocked">O limite deste mês acabou. Fale com quem te convidou.</string>
+    <string name="outdated_title">Atualize o Elumem</string>
+    <string name="outdated_body">Esta versão do app ficou para trás do servidor. Atualize para continuar a conversa.</string>
+    <string name="agent_working">%1$s trabalhando</string>
+    <string name="agent_back">Voltar para a conversa</string>
+    <string name="tool_running">em andamento</string>
+    <string name="thought_more">Ver raciocínio</string>
+    <string name="thought_less">Ocultar raciocínio</string>
+    <string name="cd_image">Imagem da conversa</string>
+    <string name="copied">Copiado.</string>
+    <string name="notif_prime_title">Avisar quando o Elumem responder?</string>
+    <string name="notif_prime_body">Uma notificação chega com a resposta quando você estiver fora do app. Dá para responder direto dela.</string>
+    <string name="notif_prime_yes">Ativar</string>
+    <string name="notif_prime_no">Agora não</string>
+    <string name="mic_denied">Para gravar, permita o microfone nos ajustes do Android.</string>
+    <string name="rec_pill">Ouvindo · %1$s</string>
+    <string name="rec_pill_paused">Pausado · %1$s</string>
+    <string name="cd_rec_pill">Gravação em andamento, %1$s. Toque para abrir.</string>
+
+    <!-- Gravando -->
+    <string name="rec_status_recording">Gravando</string>
+    <string name="rec_status_paused">Pausado</string>
+    <string name="rec_status_finishing">Concluindo…</string>
+    <string name="rec_screen_off">Pode desligar a tela. A gravação continua.</string>
+    <string name="rec_live">Transcrição ao vivo</string>
+    <string name="rec_live_empty">O texto aparece aqui a cada minuto gravado.</string>
+    <string name="rec_discard_btn">Descartar</string>
+    <string name="rec_pause_btn">Pausar</string>
+    <string name="rec_resume_btn">Retomar</string>
+    <string name="rec_finish_btn">Concluir</string>
+    <string name="cd_rec_minimize">Minimizar gravação</string>
+    <string name="cd_rec_discard">Descartar gravação</string>
+    <string name="cd_rec_pause">Pausar gravação</string>
+    <string name="cd_rec_resume">Retomar gravação</string>
+    <string name="cd_rec_timer">Tempo gravado: %1$s</string>
+    <string name="rec_discard_title">Descartar a gravação?</string>
+    <string name="rec_discard_body">Os %1$s gravados serão apagados deste aparelho. Não dá para desfazer.</string>
+    <string name="rec_discard_confirm">Descartar</string>
+
+    <!-- Memória -->
+    <string name="memory_title">Memória</string>
+    <string name="memory_ask">Pergunte à sua memória…</string>
+    <string name="cd_back_chat">Voltar para a conversa</string>
+    <string name="cd_jump_period">Ir para um período</string>
+    <string name="cd_ask_voice">Perguntar por voz</string>
+    <string name="memory_fold">%1$s a %2$s</string>
+    <plurals name="memory_fold_count">
+        <item quantity="one">%d período</item>
+        <item quantity="many">%d períodos</item>
+        <item quantity="other">%d períodos</item>
+    </plurals>
+    <string name="memory_empty_title">Nada guardado ainda</string>
+    <string name="memory_empty_body">Sua memória começa na primeira mensagem da conversa.</string>
+    <string name="memory_untitled">Ainda sendo resumido…</string>
+    <string name="memory_voice_meta">nota de voz %1$s</string>
+    <string name="memory_total">%1$s na memória</string>
+
+    <!-- Ajustes -->
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_admin">Administrador</string>
+    <string name="settings_usage">Uso do mês</string>
+    <string name="settings_usage_value">%1$d%% do limite</string>
+    <string name="settings_usage_unlimited">Sem limite neste servidor</string>
+    <string name="settings_usage_unknown">Indisponível agora</string>
+    <string name="settings_notifications">Notificações</string>
+    <string name="settings_notifications_on">Ativadas: você recebe as respostas</string>
+    <string name="settings_notifications_off">Desativadas: toque para ativar</string>
+    <string name="settings_server">Servidor</string>
+    <string name="settings_signout">Sair</string>
+    <string name="settings_signout_title">Sair do Elumem?</string>
+    <string name="settings_signout_body">Mensagens que ainda estão na fila deste aparelho serão descartadas.</string>
+    <string name="settings_version">Elumem %1$s</string>
+</resources>

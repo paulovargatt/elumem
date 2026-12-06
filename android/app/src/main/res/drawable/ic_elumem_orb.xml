@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the assistant's avatar in notifications: a soft lit orb -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:pathData="M0,0h48v48h-48z" android:fillColor="#FFF3F5FC" />
+    <path android:pathData="M24,10a14,14 0,1 1,0 28a14,14 0,1 1,0 -28z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="19" android:centerY="18" android:gradientRadius="20">
+                <item android:offset="0" android:color="#FFB9C0FF" />
+                <item android:offset="0.55" android:color="#FF5C68F7" />
+                <item android:offset="1" android:color="#FF3D4BF5" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

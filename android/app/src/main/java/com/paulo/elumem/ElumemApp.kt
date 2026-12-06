@@ -1,0 +1,51 @@
+package com.paulo.elumem
+
+import android.app.Application
+import com.paulo.elumem.capture.Recorder
+import com.paulo.elumem.data.AppState
+import com.paulo.elumem.data.Outbox
+import com.paulo.elumem.data.Session
+import com.paulo.elumem.push.Notifications
+import com.paulo.elumem.push.Push
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+class ElumemApp : Application() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onCreate() {
+        super.onCreate()
+        AppState.attach()
+        Notifications.createChannels(this)
+        Push.init(this) // before any FCM message is handled
+        val app = this
+        // a recording cut short by the death of the last process (nothing can be recording yet in this one):
+        // its finished segments become a voice note now, not at the next recording
+        scope.launch(Dispatchers.IO) { Recorder.recover(app) }
+        scope.launch {
+            // first read of the session happens here, off the main thread
+            Session.account(app).map { it?.id }.distinctUntilChanged().collect { id ->
+                if (id != null) {
+                    launch { runCatching { Push.sync(app) } }
+                    Outbox.kick(app)
+                }
+            }
+        }
+        scope.launch {
+            // back in the foreground: retry the outbox now, not at the end of its backoff
+            AppState.foreground.filter { it }.collect { if (Session.account(app).value != null) Outbox.kick(app) }
+        }
+        scope.launch {
+            // the chat is on screen: its reply notification is read
+            combine(AppState.foreground, AppState.chatOnScreen) { fore, chat -> fore && chat }
+                .filter { it }
+                .collect { Notifications.clearReplies(app) }
+        }
+    }
+}

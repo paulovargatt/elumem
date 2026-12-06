@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rec_title_recording">Gravando nota de voz</string>
+    <string name="rec_title_paused">Gravação pausada</string>
+    <string name="rec_title_finishing">Concluindo a gravação…</string>
+    <string name="rec_text_recording">A transcrição começa enquanto você grava</string>
+    <string name="rec_text_paused">%1$s gravados</string>
+    <string name="rec_pause">Pausar</string>
+    <string name="rec_resume">Retomar</string>
+    <string name="rec_finish">Concluir</string>
+
+    <string name="rec_err_permission">Permita o acesso ao microfone para gravar notas de voz.</string>
+    <string name="rec_err_busy">O microfone está sendo usado por outro app. Feche-o e tente de novo.</string>
+    <string name="rec_err_lost">O microfone parou de responder. A gravação foi pausada.</string>
+    <string name="rec_interrupted">Gravação pausada por uma ligação ou por outro app de áudio.</string>
+    <string name="rec_limit">A gravação chegou ao limite de 3 horas e foi concluída.</string>
+    <string name="rec_err_failed">Não foi possível continuar a gravação. O que já foi gravado foi guardado.</string>
+</resources>
