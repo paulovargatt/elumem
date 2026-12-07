@@ -124,15 +124,18 @@ object Api {
     /**
      * This phone showed a reminder: by its firing ([fid]) when the server told it, else by the reminder and its
      * time (the phone's own alarm). True once the server has answered, whatever it said (nothing to try again);
-     * false when it wasn't reached.
+     * false when it wasn't reached, or something on the way answered for it for now ([BUSY]).
      */
     suspend fun reminderSeen(ctx: Context, fid: Long?, reminder: Long, due: Long): Boolean {
         val body = buildJsonObject {
             if (fid != null) put("id", fid) else { put("reminder", reminder); put("due", due) }
         }
         val status = postStatus(ctx, "api/reminders/seen", body.toString())
-        return status != null && status < 500
+        return status != null && status < 500 && status !in BUSY
     }
+
+    /** Statuses below 500 that are no answer to what was asked: try again later (as the outbox does). */
+    private val BUSY = setOf(408, 421, 425, 429)
 
     /** A reminder that was shown, told again in [minutes] (a new reminder on the server). */
     suspend fun reminderSnooze(ctx: Context, reminder: Long, due: Long, minutes: Int): Boolean =

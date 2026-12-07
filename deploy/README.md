@@ -208,6 +208,6 @@ elumem-cli code paulo                         # ou um novo
 | Estado e logs | `systemctl status elumem` · `journalctl -u elumem -f` |
 | Logins | `elumem-cli add ana Ana Souza` · `elumem-cli list` · `elumem-cli block ana` |
 | Cópia do banco | `elumem-cli backup /var/lib/elumem/backup/cloud.db` |
-| Voltar à versão anterior | `sudo cp -p /opt/elumem/elumem.prev /opt/elumem/elumem && sudo systemctl restart elumem` |
+| Voltar à versão anterior | `sudo cp -p /opt/elumem/elumem.prev /opt/elumem/elumem && sudo cp -p /etc/systemd/system/elumem.service.prev /etc/systemd/system/elumem.service && sudo systemctl daemon-reload && sudo systemctl restart elumem` |
 
 O backup para fora da VM segue a seção 7, mas apontando para `/var/lib/elumem`. Os chats e a memória são arquivos, não SQLite, então um Litestream só do `cloud.db` não basta: use restic ou rclone na pasta toda.

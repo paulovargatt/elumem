@@ -175,26 +175,24 @@ async function guest(expired: boolean): Promise<void> {
       location.reload();
     }
   };
-  const { hello, bills, github } = await fetch("/api/hello").then((res) => res.json());
-  const ask = github && APP === null;
+  const { hello, bills } = await fetch("/api/hello").then((res) => res.json());
   document.body.classList.toggle("bills", bills);
   $(".ai").innerHTML = bills ? GUEST_AI : "";
-  BOX.placeholder = "Enter your email" + (ask ? " or @github" : "");
+  BOX.placeholder = "Entre pelo app Elumem ou em /admin";
   // read from its start: on a phone it is taller than the screen
   P.end = false;
-  guest_say(hello + "\n\n" + (expired ? EXPIRED : View.email_ask(ask)));
+  guest_say(hello + "\n\n" + (expired ? "Esse link de acesso não vale mais. " : "") + CODE_ONLY);
 }
+
+// Elumem signs in by an access code the admin gives (no email link): in
+// the app, or on /admin, which also signs this browser in
+const CODE_ONLY = "Para entrar, digite o seu **código de acesso** no app Elumem. Se você é o admin, entre em [/admin](/admin) com o seu código: este navegador fica conectado ao chat também.";
 
 async function guest_send(text: string): Promise<void> {
   P.end = true;
   v.live.push({ kind: "user", text });
   draw(true);
-  const res = await View.post("/api/login", { who: text });
-  if (res.url) {
-    location.href = res.url;
-    return;
-  }
-  guest_say(res.error ?? SENT(res.who));
+  guest_say(CODE_ONLY);
 }
 
 function guest_say(text: string): void {
@@ -264,6 +262,8 @@ function signed(): void {
   BOX.dispatchEvent(new Event("input"));
 }
 
+// a message sent with its images; while some attached are being fitted,
+// it waits in the box (sent again once they show)
 function submit(): void {
   const text = BOX.value.trim();
   if (P.guest) {
@@ -271,6 +271,10 @@ function submit(): void {
     if (text !== "") {
       guest_send(text);
     }
+    return;
+  }
+  if (FITS > 0) {
+    toast("Preparando as imagens; envie de novo quando aparecerem.");
     return;
   }
   act({ $: "Send", text, images: P.imgs });
@@ -298,10 +302,77 @@ function back(sent: View.Sent, out: View.Answer): void {
   $("#wallet").showPopover();
 }
 
-// files to send with the next message, posted (a guest sends none)
+// files to send with the next message, posted (a guest sends none), at
+// most PICS, each fitted as the Android app sends them, one at a time (a
+// photo decoded holds tens of MB); FITS, the attaches not done, holds a
+// message back (submit)
+let FITTING: Promise<void> = Promise.resolve();
+let FITS = 0;
+
 function attach(files: File[]): void {
-  if (!P.guest && files.length > 0) {
-    pics([...P.imgs, ...files]);
+  if (P.guest || files.length === 0) {
+    return;
+  }
+  FITS += 1;
+  bars();
+  FITTING = FITTING.then(async () => {
+    const room = Math.max(0, PICS - P.imgs.length);
+    if (files.length > room) {
+      toast("Até " + PICS + " imagens por mensagem.");
+    }
+    const fitted: Blob[] = [];
+    for (const file of files.slice(0, room)) {
+      fitted.push(await fit(file).catch(() => file));
+    }
+    pics([...P.imgs, ...fitted].slice(0, PICS));
+  })
+    .catch(() => toast("Não consegui anexar as imagens."))
+    .finally(() => {
+      FITS -= 1;
+      bars();
+    });
+}
+
+// the server's limits on a message's images (Server.ts Chat.most, Memory.ts
+// PIXELS), met on this side: a photo over SIDE on a side, or a big one,
+// goes scaled to SIDE (EXIF orientation applied), as JPEG unless it was a
+// PNG; a GIF, or what the browser can't read, as it is
+const PICS = 20;
+const SIDE = 2048;
+
+async function fit(file: File): Promise<Blob> {
+  if (file.type === "image/gif") {
+    return file;
+  }
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (bmp === null) {
+    return file;
+  }
+  const k = Math.min(1, SIDE / Math.max(bmp.width, bmp.height));
+  if (k === 1 && file.size <= 2 ** 21) {
+    bmp.close();
+    return file;
+  }
+  const w = Math.max(1, Math.round(bmp.width * k));
+  const h = Math.max(1, Math.round(bmp.height * k));
+  const type = file.type === "image/png" ? "image/png" : "image/jpeg";
+  try {
+    // a page's canvas where there is no OffscreenCanvas (Safari before 16.4)
+    if (typeof OffscreenCanvas === "undefined") {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext("2d")!.drawImage(bmp, 0, 0, w, h);
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, type, 0.85));
+      return blob ?? file;
+    }
+    const canvas = new OffscreenCanvas(w, h);
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0, w, h);
+    return await canvas.convertToBlob({ type, quality: 0.85 });
+  } catch {
+    return file;
+  } finally {
+    bmp.close();
   }
 }
 
@@ -901,7 +972,7 @@ function bars(): void {
   }
   const credits = View.view_credits(v);
   const on = View.view_typing(v);
-  const stop = on && v.busy && BOX.value.trim() === "" && P.imgs.length === 0;
+  const stop = on && v.busy && BOX.value.trim() === "" && P.imgs.length === 0 && FITS === 0;
   const tabs = View.view_tabs(v);
   const send = $<HTMLButtonElement>(".send");
   $(".net").hidden = v.up;

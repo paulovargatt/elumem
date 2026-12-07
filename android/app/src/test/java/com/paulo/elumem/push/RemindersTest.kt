@@ -10,6 +10,8 @@ import com.paulo.elumem.data.Reminder
 import com.paulo.elumem.data.ReminderList
 import com.paulo.elumem.data.Session
 import com.paulo.elumem.data.TestEnv
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -231,6 +233,81 @@ class RemindersTest {
         assertEquals(2, alarms()) // the server's new one and this phone's own
         assertTrue(Reminders.rang(ctx, 6, due, text, later = true))
         assertEquals("elumem-reminder-6-$due", shown().single().tag)
+    }
+
+    @Test fun whatCameDueWithThePhoneOffIsShownWithNoNetwork() = runBlocking {
+        val kept = ReminderList(
+            listOf(
+                Reminder(5, due, "", "say", text, listOf(due)),
+                Reminder(6, due + 600_000, "day", "say", text, listOf(due + 600_000, due + 1_200_000, due + 90_000_000)),
+                Reminder(7, due, "", "wake", "Perguntar da prova", listOf(due)), // Elumem's own note: never shown
+                Reminder(8, due - 2 * Reminders.LATE, "", "say", "Antigo demais", listOf(due - 2 * Reminders.LATE)),
+            ),
+        )
+        Reminders.arm(ctx, kept, now = due - 1_000)
+        assertEquals(4, alarms())
+        assertTrue(shown().isEmpty())
+
+        // the phone was off at their time and comes back with no network: shown now, each reminder's latest only
+        val before = server.requestCount
+        Reminders.arm(ctx, kept, now = due + 1_260_000)
+        assertEquals(1, alarms())
+        assertEquals(setOf("elumem-reminder-5-$due", "elumem-reminder-6-${due + 1_200_000}"), shown().map { it.tag }.toSet())
+        assertEquals(setOf("5:$due:0", "6:${due + 1_200_000}:0"), Reminders.pending(ctx))
+        assertEquals(before, server.requestCount)
+
+        // told once; the list has them a moment longer, and that is neither a second ring nor owed again
+        server.enqueue(json(200, """{"ok":true}"""))
+        server.enqueue(json(200, """{"ok":true}"""))
+        assertTrue(Reminders.flush(ctx))
+        Reminders.arm(ctx, kept, now = due + 1_261_000)
+        assertEquals(2, shown().size)
+        assertTrue(Reminders.pending(ctx).isEmpty())
+    }
+
+    @Test fun theListStillHavingWhatTheAlarmShowedOwesNothingMore() = runBlocking {
+        server.enqueue(json(200, """{"ok":true}""")) // seen
+        server.enqueue(list(one(5, due))) // the server fires it within seconds: for now it is still listed
+        assertTrue(ReminderReceiver.handle(ctx, broadcast(Reminders.ACTION_ALARM)))
+        Reminders.arm(ctx, Reminders.list(ctx).value!!, now = due + 5_000)
+        assertEquals(1, shown().size)
+        assertTrue(Reminders.pending(ctx).isEmpty())
+        assertEquals(0, env.deferred)
+    }
+
+    @Test fun busyIsNoAnswerToWhatWasShown() = runBlocking {
+        Reminders.show(ctx, 5, due, text)
+        server.enqueue(MockResponse().setResponseCode(429))
+        assertFalse(Reminders.flush(ctx))
+        assertEquals(setOf("5:$due:0"), Reminders.pending(ctx))
+        server.enqueue(json(200, """{"ok":true}"""))
+        assertTrue(Reminders.flush(ctx))
+        assertTrue(Reminders.pending(ctx).isEmpty())
+    }
+
+    @Test fun cancelIsDoneOnlyWhenItLeftTheList() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(503)) // the cancel
+        server.enqueue(list(one(5, due)))
+        assertFalse(Reminders.cancel(ctx, 5))
+        assertEquals(1, alarms())
+
+        server.enqueue(json(200, """{"ok":true}"""))
+        server.enqueue(list())
+        assertTrue(Reminders.cancel(ctx, 5))
+        assertEquals(0, alarms())
+    }
+
+    @Test fun signOutWhileTheListIsFetchedKeepsNothingOfIt() = runBlocking {
+        val unseen = """{"id":9,"reminder":6,"due":$due,"text":"$text","at":${due + 1_000}}"""
+        server.enqueue(list(one(5, due), unseen = unseen).setBodyDelay(600, TimeUnit.MILLISECONDS))
+        val fetch = async(Dispatchers.IO) { Reminders.sync(ctx) }
+        take() // the request is with the server
+        Session.clear(ctx)
+        assertFalse(fetch.await())
+        assertEquals(0, alarms())
+        assertTrue(shown().isEmpty())
+        assertNull(Reminders.list(ctx).value)
+        assertTrue(Reminders.pending(ctx).isEmpty())
     }
 
     @Test fun signOutLeavesNothingToRing() = runBlocking {

@@ -130,6 +130,7 @@ import com.paulo.elumem.chat.ChatItem
 import com.paulo.elumem.chat.ChatUi
 import com.paulo.elumem.chat.Conn
 import com.paulo.elumem.data.AppInfo
+import com.paulo.elumem.data.Images
 import com.paulo.elumem.data.VoiceNote
 import com.paulo.elumem.ui.SharedKeys
 import com.paulo.elumem.ui.brand.ElumemMark
@@ -866,7 +867,7 @@ private fun Composer(state: TextFieldState, busy: Boolean, actions: Conversation
     val haptics = LocalHapticFeedback.current
     val images = remember { mutableStateListOf<Uri>() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(8)) { picked ->
-        picked.forEach { if (it !in images) images += it }
+        picked.forEach { if (it !in images && images.size < Images.MAX) images += it }
     }
     val hasText = state.text.isNotBlank()
     // right after sending, busy only turns true one round trip later: hold the busy look meanwhile, so the button

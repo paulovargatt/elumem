@@ -166,8 +166,21 @@ const PIXELS = 2 ** 24;
 // what an image's hash takes between turns of the event loop
 const PIECE = 2 ** 20;
 
-// the image decode running (Memory.image_add)
-let DECODES: Promise<unknown> = Promise.resolve();
+// the process's rooms for heavy work held in memory at once (Memory.room),
+// apart so a slow transcriber never holds up a photo: "image", an image
+// decoded (its pixels, RGBA, twice: decoded and scaled, beside its bytes;
+// a 16-megapixel one takes about 150 MB, so it runs alone) or an import
+// read (all of it); "voice", a recording sent (its bytes about 3.5 times:
+// read, its Blob, the upload's form). Past a room, posts wait their turn.
+// Both full stay under the service's memory cap (deploy/vm/elumem.service,
+// 400 MB) beside the process's own; what one gives back past GC_AT is
+// collected then, so garbage never adds up across posts
+type Room = { size: number; used: number; waiting: { n: number; go: () => void }[] };
+const ROOMS: Record<"image" | "voice", Room> = {
+  image : { size: 150 * 2 ** 20, used: 0, waiting: [] },
+  voice : { size: 90 * 2 ** 20, used: 0, waiting: [] },
+};
+const GC_AT = 16 * 2 ** 20;
 
 // a ruler, not a sample line: the compactor copied a sample's content
 const SCALE = "-".repeat(NODE);
@@ -509,11 +522,18 @@ export namespace Memory {
     const fit = k < 1 || bytes.length > IMAGE;
     fs.mkdirSync(mem.dir + IMAGES, { recursive: true });
     if (fit) {
-      // one decode at a time in the process, so posts at once never add
-      // their peaks together
-      const scaled = DECODES.then(() => img.resize(Math.round(size.width * k), Math.round(size.height * k)).jpeg({ quality: 85 }).bytes());
-      DECODES = scaled.catch(() => {});
-      await Bun.write(mem.dir + IMAGES + name + ".jpg", await scaled);
+      // within the process's room, so posts at once never add their peaks
+      // together; one that won't decode (cut short) is no image
+      const free = await Memory.room("image", size.width * size.height * 8 + bytes.length);
+      try {
+        const scaled = await img.resize(Math.round(size.width * k), Math.round(size.height * k)).jpeg({ quality: 85 }).bytes().catch(() => null);
+        if (scaled === null) {
+          return null;
+        }
+        await Bun.write(mem.dir + IMAGES + name + ".jpg", scaled);
+      } finally {
+        free();
+      }
       Disk.wrote(mem.dir + IMAGES + name + ".jpg");
     }
     await Bun.write(mem.dir + IMAGES + name, bytes);
@@ -521,6 +541,33 @@ export namespace Memory {
     return name;
   }
 
+  // n bytes of a room taken (its size at most, so one larger runs alone;
+  // a count not finite takes it all), in turn; what gives them back, once
+  export async function room(kind: "image" | "voice", n: number): Promise<() => void> {
+    const r = ROOMS[kind];
+    n = Number.isFinite(n) ? Math.min(Math.max(0, n), r.size) : r.size;
+    if (r.waiting.length > 0 || r.used + n > r.size) {
+      await new Promise<void>((go) => r.waiting.push({ n, go }));
+    } else {
+      r.used += n;
+    }
+    let given = false;
+    return () => {
+      if (given) {
+        return;
+      }
+      given = true;
+      r.used -= n;
+      if (n >= GC_AT) {
+        Bun.gc(true);
+      }
+      while (r.waiting.length > 0 && r.used + r.waiting[0].n <= r.size) {
+        const next = r.waiting.shift()!;
+        r.used += next.n;
+        next.go();
+      }
+    };
+  }
   export function image_file(mem: Memory, name: string): string | null {
     const file = mem.dir + IMAGES + name;
     return /^[0-9a-f]{16}\.[a-z]+$/.test(name) && fs.existsSync(file) ? file : null;

@@ -77,6 +77,8 @@ object Reminders {
     private const val MOST = 64
     /** How long what was shown is remembered (a push for it may still come again within the hour). */
     private const val KEEP = 3 * 24 * 3600_000L
+    /** How long after its time a reminder nothing showed is still shown (the phone was off, or its alarm late). */
+    internal const val LATE = 24 * 3600_000L
     /** How often the job that waits for the network tries before leaving it to the next start of the app. */
     internal const val TRIES = 6
 
@@ -110,11 +112,15 @@ object Reminders {
      */
     suspend fun sync(ctx: Context): Boolean = lock.withLock {
         val app = ctx.applicationContext
-        if (Session.token(app) == null) return@withLock false
+        val token = Session.token(app) ?: return@withLock false
         flush(app)
         val list = Api.reminders(app) ?: return@withLock false
-        save(app, list)
-        arm(app, list)
+        // the account left while the server answered (another may have come): nothing of this answer is kept
+        if (Session.token(app) != token) return@withLock false
+        synchronized(this) {
+            save(app, list)
+            arm(app, list)
+        }
         // with the chat on screen the reminder is there already, Elumem's last message: no notification on top
         val quiet = AppState.foreground.value && AppState.chatOnScreen.value
         for (f in list.unseen) show(app, f.reminder, f.due, f.text, fid = f.id, quiet = quiet)
@@ -140,19 +146,26 @@ object Reminders {
 
     /**
      * The phone restarted (its alarms don't survive that) or the app was updated: the alarms again, from what is
-     * kept, with no network.
+     * kept, with no network. What came due meanwhile is shown now ([arm]).
      */
     fun rearm(ctx: Context) {
         val app = ctx.applicationContext
-        cached(app)?.let { arm(app, it) }
-        for (l in laters(app)) setAlarm(app, Slot(l.rid, l.due, l.text), l.at, later = true)
+        // what is kept is read under the same monitor a fetch saves and arms under, so an older list never
+        // undoes the alarms of a newer one
+        synchronized(this) {
+            cached(app)?.let { arm(app, it) }
+            for (l in laters(app)) setAlarm(app, Slot(l.rid, l.due, l.text), l.at, later = true)
+        }
     }
 
-    /** Cancels a pending reminder from the list. False when the server wasn't reached (nothing changed here). */
+    /**
+     * Cancels a pending reminder from the list. False when the server wasn't reached or didn't take it: the
+     * reminder is still in the list, and still rings.
+     */
     suspend fun cancel(ctx: Context, id: Long): Boolean {
         val app = ctx.applicationContext
         Api.reminderCancel(app, id)
-        return sync(app)
+        return sync(app) && state.value?.reminders.orEmpty().none { it.id == id }
     }
 
     // ---- internal ----
@@ -166,32 +179,52 @@ object Reminders {
         .sortedBy { it.due }
         .take(MOST)
 
-    /** Sets the alarms of [list] and cancels the ones set before that it no longer has. */
-    internal fun arm(ctx: Context, list: ReminderList, now: Long = System.currentTimeMillis()) {
-        val want = plan(list, now)
-        val keys = want.map { it.key }.toSet()
-        val p = prefs(ctx)
-        for (old in p.getStringSet(ARMED, null).orEmpty() - keys) {
-            val (rid, due) = parse(old) ?: continue
-            cancelAlarm(ctx, rid, due, later = false)
+    /**
+     * What a list has that came due within [LATE] and has no alarm left to ring for it (the phone was off or
+     * restarting at its time, or the system held its alarm back): the latest time of each reminder told as it is.
+     */
+    internal fun missed(list: ReminderList, now: Long): List<Slot> = list.reminders
+        .filter { it.mode == "say" }
+        .mapNotNull { r ->
+            r.ahead.ifEmpty { listOf(r.due) }.filter { it <= now && it > now - LATE }.maxOrNull()?.let { Slot(r.id, it, r.text) }
         }
-        for (s in want) setAlarm(ctx, s, s.due, later = false)
-        p.edit().putStringSet(ARMED, keys).apply()
+
+    /**
+     * Sets the alarms of [list] and cancels the ones set before that it no longer has. What it has that came due
+     * already is shown now, if nothing showed it: no alarm is left for it, and with no network no push or list
+     * brings it (one the server cancelled meanwhile is shown too: this phone can't know).
+     */
+    internal fun arm(ctx: Context, list: ReminderList, now: Long = System.currentTimeMillis()) {
+        synchronized(this) {
+            val want = plan(list, now)
+            val keys = want.map { it.key }.toSet()
+            val p = prefs(ctx)
+            for (old in p.getStringSet(ARMED, null).orEmpty() - keys) {
+                val (rid, due) = parse(old) ?: continue
+                cancelAlarm(ctx, rid, due, later = false)
+            }
+            for (s in want) setAlarm(ctx, s, s.due, later = false)
+            p.edit().putStringSet(ARMED, keys).apply()
+            if (Session.tokenNow(ctx) != null) {
+                for (s in missed(list, now)) show(ctx, s.rid, s.due, s.text, late = true)
+            }
+        }
     }
 
     /**
      * A reminder come due, however it got here (this phone's alarm, a push, the same push again, the list):
      * shown once, and owed to the server as shown. [fid]: the server's telling of it, when it was the server that
-     * told. [again]: one put off by this phone, shown anew. [quiet]: marked and owed, not notified. True if it
-     * was notified now.
+     * told. [again]: one put off by this phone, shown anew. [quiet]: marked and owed, not notified. [late]: found
+     * past its time in the list ([arm]); owed only if shown now, since the list still has for a moment what an
+     * alarm just showed and told. True if it was notified now.
      */
     internal fun show(
         ctx: Context, rid: Long, due: Long, text: String,
-        fid: Long? = null, title: String? = null, again: Boolean = false, quiet: Boolean = false,
+        fid: Long? = null, title: String? = null, again: Boolean = false, quiet: Boolean = false, late: Boolean = false,
     ): Boolean {
         val app = ctx.applicationContext
         val fresh = mark(app, rid, due) || again
-        if (!again) owe(app, rid, due, fid)
+        if (!again && (fresh || !late)) owe(app, rid, due, fid)
         if (!fresh || quiet) return false
         val msg = PushMessage("reminder", title ?: app.getString(R.string.reminder_title), text, due, rid, due, fid)
         Notifications.showReminder(app, msg)
@@ -201,7 +234,7 @@ object Reminders {
     /** This phone's alarm for a reminder rang. True if it was shown (not if a push had shown it already). */
     internal suspend fun rang(ctx: Context, rid: Long, due: Long, text: String, later: Boolean): Boolean {
         val app = ctx.applicationContext
-        if (later) saveLater(app, laters(app).filterNot { it.rid == rid && it.due == due })
+        if (later) putOff(app) { all -> all.filterNot { it.rid == rid && it.due == due } }
         if (Session.token(app) == null) return false
         return show(app, rid, due, text, again = later)
     }
@@ -219,7 +252,7 @@ object Reminders {
         } ?: false
         if (taken) return true
         val at = now + SNOOZE_MINUTES * 60_000L
-        saveLater(app, laters(app).filterNot { it.rid == rid && it.due == due } + Later(rid, due, text, at))
+        putOff(app) { all -> all.filterNot { it.rid == rid && it.due == due } + Later(rid, due, text, at) }
         setAlarm(app, Slot(rid, due, text), at, later = true)
         return false
     }
@@ -244,20 +277,26 @@ object Reminders {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    /** Sign-out: nothing of the account that left rings, shows or is told later. */
+    /**
+     * Sign-out: nothing of the account that left rings, shows or is told later. After any fetch under way (it
+     * keeps nothing once the session is gone), so none sets its alarms again behind this.
+     */
     @SuppressLint("ApplySharedPref")
-    internal fun clear(ctx: Context) {
+    internal suspend fun clear(ctx: Context) = lock.withLock {
         val app = ctx.applicationContext
-        val p = prefs(app)
-        for (k in p.getStringSet(ARMED, null).orEmpty()) {
-            val (rid, due) = parse(k) ?: continue
-            cancelAlarm(app, rid, due, later = false)
+        synchronized(this) {
+            val p = prefs(app)
+            for (k in p.getStringSet(ARMED, null).orEmpty()) {
+                val (rid, due) = parse(k) ?: continue
+                cancelAlarm(app, rid, due, later = false)
+            }
+            for (l in laters(app)) cancelAlarm(app, l.rid, l.due, later = true)
+            p.edit().clear().commit()
+            state.value = null
         }
-        for (l in laters(app)) cancelAlarm(app, l.rid, l.due, later = true)
-        p.edit().clear().commit()
-        state.value = null
         Notifications.clearReminders(app)
         runCatching { WorkManager.getInstance(app).cancelUniqueWork(WORK) }
+        Unit
     }
 
     /** Tests only: forget the process-wide state (each Robolectric test has its own files). */
@@ -361,9 +400,13 @@ object Reminders {
         runCatching { Api.json.decodeFromString(ListSerializer(Later.serializer()), it) }.getOrNull()
     }.orEmpty()
 
+    /** Changes what this phone put off, one change at a time (two put-off ones may ring together). */
     @SuppressLint("ApplySharedPref")
-    private fun saveLater(ctx: Context, all: List<Later>) {
-        prefs(ctx).edit().putString(LATER, Api.json.encodeToString(ListSerializer(Later.serializer()), all)).commit()
+    private fun putOff(ctx: Context, change: (List<Later>) -> List<Later>) {
+        synchronized(this) {
+            val all = change(laters(ctx))
+            prefs(ctx).edit().putString(LATER, Api.json.encodeToString(ListSerializer(Later.serializer()), all)).commit()
+        }
     }
 
     /** One unique job: a second ask while one waits changes nothing. */

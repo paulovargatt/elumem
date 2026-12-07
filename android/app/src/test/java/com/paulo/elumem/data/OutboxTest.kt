@@ -140,7 +140,8 @@ class OutboxTest {
     }
 
     @Test fun imageOnlyPreview() = runBlocking {
-        val src = shared("a", "GIF89a....".toByteArray())
+        // a GIF's header, 1×1: sent as it is
+        val src = shared("a", "GIF89a".toByteArray() + byteArrayOf(1, 0, 1, 0, 0, 0))
         Outbox.enqueueText(ctx, "", listOf(src, src))
         assertEquals("2 imagens", Outbox.pending(ctx).first().single().preview)
     }
@@ -151,6 +152,17 @@ class OutboxTest {
         val huge = Uri.parse("content://test/huge")
         Shadows.shadowOf(ctx.contentResolver).registerInputStreamSupplier(huge) { object : java.io.InputStream() { override fun read() = 0 } }
         assertNull(Images.copy(ctx, huge, File(ctx.cacheDir, "copy"), 1))
+        // nothing left behind: not the oversized read, nor an image that can't be decoded
+        val junk = shared("junk", "<svg xmlns='http://www.w3.org/2000/svg'/>".toByteArray())
+        assertNull(Images.copy(ctx, junk, File(ctx.cacheDir, "copy"), 2))
+        assertTrue(File(ctx.cacheDir, "copy").listFiles().isNullOrEmpty())
+    }
+
+    @Test fun aBigGifGoesAsItsFirstFrameNotAsIs() {
+        // a GIF whose screen is over the server's 16 MP is never sent as it is (here it can't decode either: null)
+        val big = shared("big", "GIF89a".toByteArray() + byteArrayOf(0, 0x20, 0, 0x20, 0, 0))
+        val out = Images.copy(ctx, big, File(ctx.cacheDir, "gif"), 0)
+        assertTrue(out == null || !out.name.endsWith(".gif"))
     }
 
     /** A content:// URI another app shares, serving [bytes] each time it is opened. */

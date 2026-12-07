@@ -173,8 +173,8 @@ create index if not exists admin_log_at on admin_log (at);
     try {
       return await route[2]({ cloud, req, url, me, ctx, id: route[1].exec(rest)?.[1] ?? "", body });
     } catch (err: any) {
-      console.error("admin: " + req.method + " " + path + ": " + (err?.message ?? err));
-      return admin_error(500, "Erro no servidor: " + (err?.message ?? err));
+      console.error("admin: " + req.method + " " + path + ": " + (err?.stack ?? err));
+      return admin_error(500, "Erro no servidor. Os detalhes estão no log (journalctl -u elumem).");
     }
   }
 

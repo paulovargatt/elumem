@@ -2,11 +2,21 @@
 
 Este arquivo é a passagem de bastão de uma sessão longa. O `CLAUDE.md` continua sendo a referência do projeto; aqui fica só o que foi feito nesta leva, o que não foi verificado e o que falta. Responda ao Paulo em português do Brasil.
 
+## Atualização em 2026-12-07 (sessão seguinte, na máquina com Android Studio)
+
+Esta seção vale mais que o resto do arquivo onde os dois divergirem.
+
+- **Pull feito.** A pasta desta máquina tinha uma segunda leva de endurecimento sem commit (descrita no `CLAUDE.md`, em "Segunda leva de endurecimento"). Ela foi reaplicada por cima do pull sem conflito e **continua sem commit**, junto com as correções abaixo.
+- **O app compilou de primeira** e os testes passaram: `./gradlew testDebugUnitTest lintDebug` dá 185 testes, 0 falhas, lint com 0 erros (o `ScheduleExactAlarm` não aparece). As dúvidas da revisão sobre o `Dialog` no Robolectric e a contagem de alarmes não se confirmaram.
+- **Achados da revisão do Kotlin:** corrigidos os de número 1, 2, 3, 4 e 6, com testes novos em `RemindersTest.kt`. O 5 espera a decisão do Paulo e o 7 ficou como está. Detalhes na seção dos achados.
+- **Suíte do servidor:** o Ubuntu do WSL não subiu nesta máquina (`HCS_E_CONNECTION_TIMEOUT`, três tentativas; o `wsl --shutdown` não foi usado porque derrubaria os contêineres `redis` e `mysql` do Docker Desktop). A suíte rodou no Windows: 144 passam e 5 falham, todas da lista já conhecida do Windows (as 3 de `/tmp` do `Cloud.test.ts`, "an act's body is capped by its kind" e "a turn's wait names the model it runs on"). **Falta a confirmação no Linux.**
+- **Próximo passo:** os de número 3 em diante da lista "Próximos passos" (perguntar do tema, publicar, testar no celular). Nada foi publicado nem commitado nesta sessão.
+
 ## Resumo em três linhas
 
 - Nada disto está em produção. O servidor em produção ainda é o do commit anterior.
 - O lado do servidor foi testado e provado num servidor real com o provedor de IA e o FCM simulados.
-- O lado Android foi escrito **sem compilar**: a máquina desta sessão não tinha JDK nem Android SDK. O primeiro passo na máquina nova é compilar e rodar os testes do app.
+- O lado Android foi escrito sem compilar, na máquina anterior. Em 2026-12-07 ele compilou e passou nos testes (ver a atualização acima); ainda não foi visto num celular.
 
 ## O plano combinado com o Paulo
 
@@ -84,9 +94,21 @@ Não verificado:
 6. **Antes de liberar para os amigos:** definir o limite mensal padrão no admin, ler o log de uma reflexão noturna em `users/<id>/docs/agent/` e ver uma conversa real com a persona.
 7. Seguir o plano: fase 3 (páginas HTML), fase 4 (sentidos), fase 5 (mãos), backup.
 
-## Achados da revisão do Kotlin (não corrigidos)
+## Achados da revisão do Kotlin
 
-A revisão leu o código sem compilar. Os caminhos são relativos a `android/app/src/main/java/com/paulo/elumem/`. Do mais grave ao menos grave:
+A revisão leu o código sem compilar. Os caminhos são relativos a `android/app/src/main/java/com/paulo/elumem/`. Do mais grave ao menos grave.
+
+Situação em 2026-12-07:
+
+- **1, corrigido.** `arm` mostra o que venceu nas últimas 24 h e ninguém mostrou (`missed`: o horário mais recente de cada lembrete `say`), então o `rearm` do boot cobre o celular sem rede. Mostrado assim, o lembrete só fica devendo confirmação se a notificação saiu agora (`show(late = true)`), o que resolve o cuidado descrito no item.
+- **2, corrigido.** `sync` confere o token depois da resposta e não guarda nada se ele mudou; `clear` virou `suspend` e roda dentro do mesmo `lock`.
+- **3, corrigido.** `arm`, `rearm` e as mudanças em `LATER` (`putOff`) rodam em `synchronized(this)`; `sync` salva a lista e arma no mesmo bloco, então um `rearm` com lista antiga não desfaz os alarmes de uma nova.
+- **4, corrigido.** `cancel` só devolve `true` se o `sync` passou e o lembrete saiu da lista.
+- **5, não feito:** espera a decisão do Paulo.
+- **6, corrigido.** `reminderSeen` trata 408, 421, 425 e 429 como "tente de novo".
+- **7, não feito,** como a própria revisão sugeriu.
+
+O texto original dos achados:
 
 1. **Lembrete vencido e ainda não mostrado se perde com o celular sem rede** (`push/Reminders.kt`, funções `plan`, `arm` e `rearm`).
    - `plan` descarta o que já venceu e `arm` cancela o alarme de tudo que não está no plano. Nenhum caminho local mostra um lembrete vencido; só o `unseen` do servidor.

@@ -3,7 +3,8 @@
 # =============================================================
 # Expects elumem, elumem-cli and elumem.service in /tmp/elumem-upload
 # (scp'd there). Creates the `elumem` system user, puts the binaries in
-# /opt/elumem (the previous ones kept as *.prev for a rollback), writes
+# /opt/elumem (the previous ones, and the unit, kept as *.prev for a
+# rollback), writes
 # /etc/elumem.env only if missing (no secrets in it: the API keys go in
 # through the admin page), installs the unit and (re)starts it.
 # Touches nothing else on the machine: no firewall port, no other service.
@@ -30,6 +31,10 @@ UNII_IP_HEADER=cf-connecting-ip
 EOF
   chmod 600 /etc/elumem.env
 fi
+# settings a later version needs, added to an env file kept from before
+# (on a line of their own, if an editor left the last one unended)
+[ -n "$(tail -c1 /etc/elumem.env)" ] && echo >> /etc/elumem.env
+grep -q '^UNII_IP_HEADER=' /etc/elumem.env || echo 'UNII_IP_HEADER=cf-connecting-ip' >> /etc/elumem.env
 
 # the admin's tools as the service's user, with its settings
 cat > /usr/local/bin/elumem-cli <<'EOF'
@@ -42,6 +47,7 @@ cd /var/lib/elumem && exec runuser -u elumem -- /opt/elumem/elumem-cli "$@"
 EOF
 chmod 755 /usr/local/bin/elumem-cli
 
+[ -f /etc/systemd/system/elumem.service ] && cp -p /etc/systemd/system/elumem.service /etc/systemd/system/elumem.service.prev
 install -m 644 "$UP/elumem.service" /etc/systemd/system/elumem.service
 systemctl daemon-reload
 systemctl enable elumem >/dev/null 2>&1

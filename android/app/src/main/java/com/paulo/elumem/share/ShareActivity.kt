@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.IntentCompat
 import coil3.compose.AsyncImage
 import com.paulo.elumem.R
+import com.paulo.elumem.data.Images
 import com.paulo.elumem.data.Outbox
 import com.paulo.elumem.data.Session
 import com.paulo.elumem.ui.brand.ElumemMark
@@ -109,7 +110,8 @@ internal data class Shared(val text: String, val images: List<Uri>) {
                 val type = runCatching { resolver.getType(uri) }.getOrNull()
                 type?.startsWith("image/") ?: imageShare
             }
-            return Shared(text, images)
+            // the server takes at most Images.MAX in one message
+            return Shared(text, images.take(Images.MAX))
         }
     }
 }

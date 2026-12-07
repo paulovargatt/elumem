@@ -175,10 +175,15 @@ export namespace Provider {
     if (!res.ok) {
       throw new Error("Falha na transcrição: " + (out?.error?.message ?? "HTTP " + res.status));
     }
+    // an answer cut short (its body timed out, or not JSON) is a failure,
+    // never billed as an empty transcript
+    if (typeof out?.text !== "string") {
+      throw new Error("Falha na transcrição: resposta incompleta do transcritor.");
+    }
     const seconds = out?.usage?.seconds;
     const cost = out?.usage?.cost;
     return {
-      text    : typeof out?.text === "string" ? out.text : "",
+      text    : out.text,
       seconds : typeof seconds === "number" && Number.isFinite(seconds) ? seconds : audio.size / AUDIO,
       model   : slug,
       via     : "openrouter",

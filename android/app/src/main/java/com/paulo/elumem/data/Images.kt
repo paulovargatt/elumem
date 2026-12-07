@@ -20,6 +20,11 @@ internal object Images {
     /** The most bytes copied from one shared image before it is given up (a phone photo is far less). */
     private const val RAW_MAX = 64L * 1024 * 1024
 
+    /** The server's limits for one message (Server.ts Chat.most, Memory.ts PIXELS): images, bytes and pixels each. */
+    const val MAX = 20
+    private const val SERVER_BYTES = 20L * 1024 * 1024
+    private const val SERVER_PIXELS = 1L shl 24
+
     /** Copies at most [max] bytes; false (and the rest unread) if the input is longer. */
     private fun copyAtMost(input: InputStream, out: OutputStream, max: Long): Boolean {
         val buf = ByteArray(64 * 1024)
@@ -49,26 +54,29 @@ internal object Images {
      * decoded (EXIF orientation applied), downscaled to 2048 px and re-encoded as JPEG (which also drops EXIF
      * location), or PNG when it has transparency. Null if the image can't be read.
      */
-    fun copy(ctx: Context, uri: Uri, dir: File, n: Int): File? = try {
+    fun copy(ctx: Context, uri: Uri, dir: File, n: Int): File? {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
-        dir.mkdirs()
         val raw = File(dir, "$n.in")
-        val whole = ctx.contentResolver.openInputStream(uri)?.use { input -> raw.outputStream().use { copyAtMost(input, it, RAW_MAX) } } ?: return null
-        if (!whole) {
+        return try {
+            dir.mkdirs()
+            val whole = ctx.contentResolver.openInputStream(uri)?.use { input -> raw.outputStream().use { copyAtMost(input, it, RAW_MAX) } } ?: false
+            if (whole) normalize(raw, dir, n) else null
+        } catch (e: Exception) {
+            Log.w("Elumem", "image not copied: $uri", e)
+            null
+        } finally {
+            // the raw copy goes unless it became the image itself (renamed), so a failed read or decode leaves nothing
             raw.delete()
-            return null
         }
-        normalize(raw, dir, n).also { if (it != raw) raw.delete() }
-    } catch (e: Exception) {
-        Log.w("Elumem", "image not copied: $uri", e)
-        null
     }
 
     private fun normalize(raw: File, dir: File, n: Int): File? {
         val head = ByteArray(12).also { b -> raw.inputStream().use { it.read(b) } }
         val kind = sniff(head)
-        if (kind == Kind.GIF || (kind == Kind.PNG && raw.length() <= RAW_PNG_MAX && fits(raw))) {
-            return File(dir, "$n.${kind.ext}").also { raw.renameTo(it) }
+        // a GIF goes as it is (animated) only within what the server takes; a bigger one goes as its first frame
+        val gifFits = kind == Kind.GIF && raw.length() <= SERVER_BYTES && gifPixels(head) <= SERVER_PIXELS
+        if (gifFits || (kind == Kind.PNG && raw.length() <= RAW_PNG_MAX && fits(raw))) {
+            return File(dir, "$n.${kind!!.ext}").also { raw.renameTo(it) }
         }
         val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(raw)) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -83,6 +91,12 @@ internal object Images {
         out.outputStream().use { bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 85, it) }
         bitmap.recycle()
         return out
+    }
+
+    /** A GIF's logical screen, width × height (little-endian at bytes 6..9). */
+    private fun gifPixels(head: ByteArray): Long {
+        fun le(at: Int) = (head[at].toInt() and 0xFF) or (head[at + 1].toInt() and 0xFF shl 8)
+        return le(6).toLong() * le(8).toLong()
     }
 
     private fun fits(png: File): Boolean = runCatching {

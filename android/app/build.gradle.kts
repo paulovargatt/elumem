@@ -12,7 +12,9 @@ plugins {
 // ~/.elumem-keys/keystore.properties (storeFile, storePassword, keyAlias,
 // keyPassword); without it the release build comes out unsigned. Every
 // update must be signed with the same key, so back that folder up.
-val releaseKeysFile = File(System.getProperty("user.home"), ".elumem-keys/keystore.properties")
+val elumemServer = project.findProperty("elumemServer") as String?
+
+val releaseKeysFile =File(System.getProperty("user.home"), ".elumem-keys/keystore.properties")
 val releaseKeys = Properties()
 if (releaseKeysFile.exists()) releaseKeysFile.inputStream().use { releaseKeys.load(it) }
 
@@ -29,6 +31,13 @@ android {
         }
         buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("release") } }
     }
+    // a release talks to production unless told otherwise, and only over HTTPS: it has no way to change server
+    buildTypes {
+        getByName("release") {
+            val server = elumemServer?.takeIf { it.startsWith("https://") } ?: "https://elumem.automamkt.com"
+            buildConfigField("String", "SERVER", "\"" + server + "\"")
+        }
+    }
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "com.paulo.elumem"
@@ -37,8 +46,8 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // the server the app talks to; override with -PelumemServer=https://...
-        buildConfigField("String", "SERVER", "\"" + (project.findProperty("elumemServer") ?: "http://10.0.2.2:8788") + "\"")
+        // the server the app talks to; override with -PelumemServer=https://... (debug: the emulator's host)
+        buildConfigField("String", "SERVER", "\"" + (elumemServer ?: "http://10.0.2.2:8788") + "\"")
     }
     buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
@@ -49,6 +58,14 @@ android {
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
+// a release asked for with an http:// server fails, rather than quietly going to production
+gradle.taskGraph.whenReady {
+    val release = allTasks.any { it.project == project && it.name.contains("Release") }
+    if (release && elumemServer != null && !elumemServer.startsWith("https://")) {
+        throw GradleException("elumemServer must be https:// for a release build: $elumemServer")
+    }
+}
 
 composeCompiler { stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf")) }
 

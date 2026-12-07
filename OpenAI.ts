@@ -204,11 +204,15 @@ export namespace OpenAI {
     const form = new FormData();
     form.append("model", TRANSCRIBER);
     form.append("file", audio, "voice." + audio.type.split(/[/;]/)[1]);
-    const init = { method: "POST", headers: { authorization: "Bearer " + config.KEYS.openai }, body: form };
+    // never waits on the transcriber past 90 s (a recording held meanwhile)
+    const init = { method: "POST", headers: { authorization: "Bearer " + config.KEYS.openai }, body: form, signal: AbortSignal.timeout(90_000) };
     const res = await fetch("https://api.openai.com/v1/audio/transcriptions", init);
     const out = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error("Transcription failed: " + (out.error?.message ?? "HTTP " + res.status));
+    }
+    if (typeof out.text !== "string") {
+      throw new Error("Transcription failed: the answer was cut short.");
     }
     return { text: out.text, seconds: out.usage.seconds };
   }

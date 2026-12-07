@@ -196,7 +196,7 @@ const NIGHTS     = new Map<string, () => void>();
 const GOAL       = "You check a goal. Below is a chat between a user and Unii, an AI agent: its older messages as summary lines (id+n|text), then its latest messages whole, then the goal the user set with /goal. Answer yes if the chat shows the goal fully satisfied now, else no. Write that one word, nothing else.";
 const GOAL_ASK   = "\nThe goal:\n\n";
 const GOAL_NO    = "The goal isn't satisfied yet: keep working.";
-const FULL       = "UniiChat's disk is full; try again soon.";
+const FULL       = "O disco do servidor está quase cheio; tente de novo mais tarde.";
 // an import running: its batch's file in the chat's dir (Chat.keep)
 const BATCH      = "/import.json";
 // under SPARE free, the disk takes no more (Chat.post): it is shared with
@@ -214,6 +214,26 @@ const PIC        = 20 * 2 ** 20;
 const RECORDING  = 25 * 2 ** 20;
 const IMPORT     = 100 * 2 ** 20;
 const TOO_BIG    = "Grande demais para enviar de uma vez.";
+
+// the recordings out to a transcriber at once, in the process (each held
+// in memory, sent and answered: up to 90 s); an import's most messages
+// (its pricing and logging hold a few hundred bytes each: 100k ~ 150 MB)
+const HEARING     = 2;
+const IMPORT_MSGS = 100_000;
+
+// the imports being summarized at once in the process (each keeps its
+// chat loaded, about 30 MB, till it ends); one past them is refused
+const GOING       = 2;
+
+// the posts with a body at once (Chat.post: streamed to disk, then done),
+// in the process and for one user: each buffers what arrives faster than
+// the disk takes it; one past them is refused before its body is read
+const STREAMS     = 16;
+const USER_STREAMS = 4;
+
+// what an act that failed inside answers, its cause logged (Chat.fail)
+const INTERNAL   = "Erro interno do servidor.";
+const UNREADABLE = "Mensagem ou arquivo inválido.";
 
 // the most a body read whole (JSON, a form) holds: every route but an
 // act's (streamed to disk, Chat.post) and the admin's (Admin.ts, its own)
@@ -316,6 +336,19 @@ export namespace Chat {
   // the accounts (set at start); the chats loaded, by user
   export let cloud: Cloud;
   export const chats = new Map<string, Chat>();
+
+  // what this process holds at once across chats, so no user's posts add
+  // up past the service's memory cap: the image read and scaled (one at a
+  // time), the recordings out to a transcriber, the imports being read,
+  // and the bytes of bodies streaming to disk (against SPARE), with how
+  // many stream, in all and by user. An image's decode, an import's read
+  // and a recording's bytes take their room too (Memory.room)
+  export let imaging: Promise<unknown> = Promise.resolve();
+  export let hearing = 0;
+  export let importing = 0;
+  export let pending = 0;
+  export let streaming = 0;
+  export const streams = new Map<string, number>();
 
   // a chat's paid calls ask its wallet (Billing.ts), each sent only while
   // its credit pays it (a balance not told yet is none): its summaries
@@ -565,7 +598,10 @@ export namespace Chat {
     const images: string[] = [];
     let at = 0;
     for (const size of sizes) {
-      const name = await Memory.image_add(chat.mem, await Chat.read(body, at, size));
+      const from = at;
+      const added = Chat.imaging.then(() => Chat.read(body, from, size).then((bytes) => Memory.image_add(chat.mem, bytes)));
+      Chat.imaging = added.catch(() => {});
+      const name = await added;
       if (name === null) {
         return { error: IMAGES };
       }
@@ -640,12 +676,32 @@ export namespace Chat {
   // a recording's words, logged as the act's answer, then billed (booked
   // as its bytes at AUDIO a second)
   export async function voice(chat: Chat, id: string, type: string, body: Body): Promise<Answer> {
+    if (Chat.hearing >= HEARING) {
+      return { error: "Muitos áudios ao mesmo tempo; tente de novo.", status: 429 };
+    }
+    Chat.hearing += 1;
+    try {
+      return await Chat.hear(chat, id, type, body);
+    } finally {
+      Chat.hearing -= 1;
+    }
+  }
+
+  // a recording sent to the transcriber, within the process's room for
+  // recordings (Memory.room): its bytes read, copied once to a Blob, sent
+  // in a form (about 3.5 times its size held, measured)
+  export async function hear(chat: Chat, id: string, type: string, body: Body): Promise<Answer> {
     const most = Price.cost(VOICE.model, { ...Price.usage("slow"), seconds: body.size / AUDIO });
     const pay = await chat.mem.pay?.("voice", id)?.({ input: most, token: 0, exact: null }, 0);
     if (typeof pay === "string") {
       return { error: pay };
     }
-    const got = await Provider.transcribe(new Blob([await Chat.read(body, 0, body.size)], { type })).catch((err: Error) => err);
+    const free = await Memory.room("voice", 3.5 * body.size);
+    const got = await Chat.read(body, 0, body.size)
+      .then((bytes) => new Blob([bytes], { type }))
+      .then((blob) => Provider.transcribe(blob))
+      .catch((err: Error) => err)
+      .finally(free);
     if (got instanceof Error) {
       pay?.end(null);
       return { error: got.message };
@@ -947,12 +1003,35 @@ export namespace Chat {
     if (chat.busy || chat.batch !== null) {
       return { error: (chat.busy ? "Unii is answering" : "An import is under way") + ": import again once it ends." };
     }
+    if (Chat.importing >= 1) {
+      return { error: "Outra importação está sendo lida; tente de novo em instantes.", status: 429 };
+    }
+    if ([...Chat.chats.values()].filter((c) => c.batch !== null).length >= GOING) {
+      return { error: "Outras importações estão sendo resumidas no servidor; tente de novo mais tarde.", status: 429 };
+    }
+    Chat.importing += 1;
+    // its read takes all the images' room, so no decode adds to its peak
+    const free = await Memory.room("image", Infinity);
+    try {
+      return await Chat.ingesting(chat, id, body);
+    } finally {
+      free();
+      Chat.importing -= 1;
+    }
+  }
+
+  // an import's reads, pricing and logging, one in the process at a time
+  // (Chat.ingest): its messages counted, then logged
+  export async function ingesting(chat: Chat, id: string, body: Body): Promise<Answer> {
     const done = Chat.done(chat);
     const sizes: number[] = [];
     let said = 0;
     for await (const msgs of Chat.fresh(body, done)) {
       sizes.push(...msgs.map(Import.import_size));
       said += msgs.filter((m) => m.kind !== "note").length;
+      if (sizes.length > IMPORT_MSGS) {
+        return { error: "Importação grande demais: até " + IMPORT_MSGS.toLocaleString("pt-BR") + " mensagens por vez.", status: 413 };
+      }
     }
     const a = chat.mem.count;
     const usd = Import.import_usd(a, sizes);
@@ -1324,8 +1403,17 @@ export namespace Chat {
     Chat.free(chat);
   }
 
-  // what a message or act that threw answers
+  // what a message or act that threw answers: its reason when meant for
+  // the user (an import's line too long, a transcriber's refusal), never
+  // an engine's or the disk's (a path, a variable's name: logged instead)
   export function fail(err: any): Answer {
+    if (err instanceof SyntaxError) {
+      return { error: UNREADABLE };
+    }
+    if (err instanceof TypeError || err instanceof RangeError || err instanceof ReferenceError || typeof err?.code === "string" || typeof err?.errno === "number") {
+      console.error("act: " + (err?.stack ?? err));
+      return { error: INTERNAL };
+    }
     return { error: String(err?.message ?? err) };
   }
 
@@ -1426,10 +1514,12 @@ export namespace Chat {
       }
       case "guess": {
         // a read: an import priced here, not by a unii older than PRICE
+        // (BODY at most: a few thousand sizes, as an import's IMPORT_MSGS
+        // bound the memory its pricing takes)
         let sizes = "";
         for await (const data of msg.req?.body ?? []) {
           sizes += Buffer.from(data);
-          if (sizes.length > FRAME) {
+          if (sizes.length > BODY) {
             return { error: "Too large.", status: 413 };
           }
         }
@@ -1457,19 +1547,10 @@ export namespace Chat {
   // without credit stores none: under SPARE free, 507; refused by the
   // billing, asked again after a balance read (a top-up lands there). Else
   // its body goes to a file unlinked once open, then its act is done
+  // A body may take its most (Chat.most) of the disk only if SPARE stays
+  // free beside every body streaming then (Chat.pending), so posts at once
+  // can't fill a disk other services share
   export async function post(chat: Chat, id: string, msg: any): Promise<Answer> {
-    const disk = fs.statfsSync(config.DIR);
-    if (disk.bavail * disk.bsize < SPARE) {
-      return { error: FULL, status: 507 };
-    }
-    const billing = Chat.cloud.billing;
-    if (billing.refuse(chat.acct.user, 0) !== null) {
-      await billing.balance(chat.acct.user);
-    }
-    const refused = billing.refuse(chat.acct.user, 0);
-    if (refused !== null) {
-      return refused;
-    }
     const most = Chat.most(msg);
     if (typeof most === "string") {
       return { error: most, status: 413 };
@@ -1477,11 +1558,34 @@ export namespace Chat {
     if (Number(msg.req.headers.get("content-length") ?? 0) > most) {
       return { error: TOO_BIG, status: 413 };
     }
-    const file = chat.mem.dir + "/up/" + crypto.randomUUID();
-    fs.mkdirSync(chat.mem.dir + "/up", { recursive: true });
-    const body = { fh: await fs.promises.open(file, "w+"), size: 0 };
-    fs.rmSync(file);
+    const user = chat.acct.user;
+    if (Chat.streaming >= STREAMS || (Chat.streams.get(user) ?? 0) >= USER_STREAMS || (msg.$ === "voice" && Chat.hearing >= HEARING)) {
+      return { error: "Muitos envios ao mesmo tempo; tente de novo em instantes.", status: 429 };
+    }
+    const disk = fs.statfsSync(config.DIR);
+    if (disk.bavail * disk.bsize - Chat.pending - most < SPARE) {
+      return { error: FULL, status: 507 };
+    }
+    // reserved in the same step as the checks, so posts at once each see
+    // the others' room and streams taken
+    Chat.pending += most;
+    Chat.streaming += 1;
+    Chat.streams.set(user, (Chat.streams.get(user) ?? 0) + 1);
+    let fh: fs.promises.FileHandle | null = null;
     try {
+      const billing = Chat.cloud.billing;
+      if (billing.refuse(chat.acct.user, 0) !== null) {
+        await billing.balance(chat.acct.user);
+      }
+      const refused = billing.refuse(chat.acct.user, 0);
+      if (refused !== null) {
+        return refused;
+      }
+      const file = chat.mem.dir + "/up/" + crypto.randomUUID();
+      fs.mkdirSync(chat.mem.dir + "/up", { recursive: true });
+      fh = await fs.promises.open(file, "w+");
+      fs.rmSync(file);
+      const body = { fh, size: 0 };
       for await (const data of msg.req.body ?? []) {
         body.size += data.length;
         if (body.size > most) {
@@ -1491,7 +1595,7 @@ export namespace Chat {
       }
       switch (msg.$) {
         case "say": {
-          return await Chat.say(chat, id, msg.sizes.split(",").filter(Boolean).map(Number), body);
+          return await Chat.say(chat, id, String(msg.sizes ?? "").split(",").filter(Boolean).map(Number), body);
         }
         case "import": {
           return await Chat.writing(chat, () => Chat.ingest(chat, id, body));
@@ -1502,7 +1606,15 @@ export namespace Chat {
       }
       return { error: "No act " + msg.$ + "." };
     } finally {
-      await body.fh.close();
+      Chat.pending -= most;
+      Chat.streaming -= 1;
+      const left = (Chat.streams.get(user) ?? 1) - 1;
+      if (left > 0) {
+        Chat.streams.set(user, left);
+      } else {
+        Chat.streams.delete(user);
+      }
+      await fh?.close();
     }
   }
 
