@@ -46,6 +46,39 @@ data class Fired(val id: Long = 0, val reminder: Long = 0, val due: Long = 0, va
 @Serializable
 data class ReminderList(val reminders: List<Reminder> = emptyList(), val unseen: List<Fired> = emptyList())
 
+/** A page Elumem wrote for the user to look at (the server's Pages.ts): its handle, its title, when it was written. */
+@Serializable
+data class Page(val name: String = "", val title: String = "", val at: Long = 0, val size: Long = 0)
+
+/** GET /api/pages. */
+@Serializable
+data class PageList(val pages: List<Page> = emptyList())
+
+/**
+ * One thing Elumem asks this phone to do (the server's Hands.ts), by its [kind]: "event", to put in the calendar
+ * ([title], [start] and [end] in ms, UTC midnights when [allDay], [where], [notes]); "alarm", to set in the clock
+ * ([hour], [minute], [label], [days] it repeats on, 0 = Sunday; none: once).
+ */
+@Serializable
+data class PhoneAsk(
+    val id: Long = 0, val kind: String = "",
+    val title: String = "", val start: Long = 0, val end: Long = 0,
+    @kotlinx.serialization.SerialName("all_day") val allDay: Boolean = false,
+    val where: String = "", val notes: String = "",
+    val hour: Int = 0, val minute: Int = 0, val label: String = "", val days: List<Int> = emptyList(),
+)
+
+/** GET /api/hands. */
+@Serializable
+data class PhoneAsks(val hands: List<PhoneAsk> = emptyList())
+
+/** A page's document as fetched: [Ok], gone from the server, or the server not reached. */
+sealed interface PageDoc {
+    data class Ok(val html: String) : PageDoc
+    data object Gone : PageDoc
+    data object Offline : PageDoc
+}
+
 /** The outcome of redeeming an access code. [Fail.message] is pt-BR, ready to show. */
 sealed interface Redeem {
     data class Ok(val account: Account) : Redeem

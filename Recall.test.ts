@@ -195,9 +195,9 @@ test("Recall: the index follows the chat, and one lost, outdated or broken is ma
 test("Skills: recall and day are the agent's and the night's, where the chat's memory is at hand", async () => {
   const m = Access.create(cloud, { login: "rita" }) as any;
   const names = (skill: any) => [skill.specs.map((s: any) => s.name), skill.night.map((s: any) => s.name)];
-  expect(names(Skills.of(cloud, m.id, dir))).toEqual([["profile", "self", "remind", "reminders", "unremind"], ["profile", "self", "remind", "reminders"]]);
+  expect(names(Skills.of(cloud, m.id, dir))).toEqual([["profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm"], ["profile", "self", "remind", "reminders"]]);
   const skill = Skills.of(cloud, m.id, dir, mem);
-  expect(names(skill)).toEqual([["profile", "self", "remind", "reminders", "unremind", "recall", "day"], ["profile", "self", "remind", "reminders", "recall", "day"]]);
+  expect(names(skill)).toEqual([["profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm", "recall", "day"], ["profile", "self", "remind", "reminders", "recall", "day"]]);
   expect(Skills.call(cloud, m.id, dir, "recall", { query: "x" })).toEqual({ text: "No tool recall.", fail: true });
   // through the tools, as a call of the master's reaches them
   const hooks: any = { push: () => {}, on: () => {}, report: () => {}, change: () => {}, pick: () => ({}), halt: () => new AbortController().signal, skills: skill };

@@ -12,10 +12,38 @@ Esta seção vale mais que o resto do arquivo onde os dois divergirem.
 - **Suíte do servidor:** o Ubuntu do WSL não subiu nesta máquina (`HCS_E_CONNECTION_TIMEOUT`, três tentativas; o `wsl --shutdown` não foi usado porque derrubaria os contêineres `redis` e `mysql` do Docker Desktop). A suíte rodou no Windows: 144 passam e 5 falham, todas da lista já conhecida do Windows (as 3 de `/tmp` do `Cloud.test.ts`, "an act's body is capped by its kind" e "a turn's wait names the model it runs on"). **Falta a confirmação no Linux.**
 - **Suíte no Linux, depois:** o WSL voltou mais tarde na mesma sessão. `bun test --isolate` dá 148 de 148, três vezes seguidas. A primeira rodada depois do `rsync` teve uma falha sem nome que não se repetiu e cujo log não foi guardado.
 - **Publicado em 2026-12-07, a pedido do Paulo:**
-  - commits `d8963a3` e `1bc5a97` (o segundo regera o `web/app.js`, que estava atrás do `web/src/main.ts`); **sem push**;
+  - commits `d8963a3`, `1bc5a97` (regera o `web/app.js`, que estava atrás do `web/src/main.ts`) e `b0009a2`, já no `origin/main`;
   - servidor em produção com esses commits: cópia do banco antes (`/var/lib/elumem/backup/cloud-antes-2026-12-07.db`), `install.sh`, serviço ativo, `/api/reminders` responde 401 sem sessão e `/api/login` responde 404, por dentro e pelo endereço público; a Trama seguiu ativa;
   - APK release 0.2.0 (versionCode 2) em `android/app/build/outputs/apk/release/app-release.apk`, assinado com a chave de sempre.
-- **Próximo passo:** testar no celular (item 5 da lista "Próximos passos") e as perguntas em aberto para o Paulo. O trabalho de tema entrou no APK como veio; o Paulo ainda não disse se está pronto.
+- **Firebase configurado pelo Paulo** em 2026-12-07: projeto `elumem-345ea`, admin → Push "Ativo", nenhum aparelho registrado ainda. O Paulo ia instalar o APK 0.2.0 e testar push e lembrete; o resultado não chegou a esta sessão.
+- **Fase 3 (páginas HTML) escrita e testada, sem commit e fora da produção.** O Paulo confirmou a exceção do WebView ("centralizamos a webview apenas para essas demos interativas isolada"), e ela está registrada no `CLAUDE.md`.
+  - Servidor: `Pages.ts` (arquivos em `users/<id>/pages`, limites, CSP, rotas `/api/pages*`), ferramentas `page` e `pages` em `Skills.ts`, encaixe em `Elumem.ts`, seção "Pages" no `prompt.txt`, `Pages.test.ts`. O `Hardening.test.ts` passou a esperar o servidor escutar antes de pedir o código: era essa a falha sem nome da suíte.
+  - Android: `ui/screens/PageScreen.kt` (o único WebView, trancado), `ui/screens/PagesScreen.kt` (lista, por Ajustes), cartão no chat (`ChatUi.kt`, `ChatRows.kt`), `Api.pages`, `Api.page`, `Api.pageDelete`, rotas em `ElumemRoot.kt`, `pages_strings.xml`, `PagesTest.kt`. Capturas em `android/app/build/shots/`: `page-card.png`, `pages.png`, `pages-empty.png`.
+  - Verificado: suíte do servidor no Linux, 153 de 153; app, 194 testes e lint sem erros; prova num servidor real (WSL) com sessão de verdade: lista, documento servido com o CSP, 401 sem sessão, 404 para página inexistente e para caminho com `..`, 403 de outra origem, apagar.
+  - Não verificado: nada num celular (o WebView do Robolectric não renderiza, então a página aberta nunca foi vista); nada com um modelo de verdade (se ele usa `page` na hora certa e quanto gasta por página; o limite é 100 KB). O cliente web não mostra as páginas.
+- **Travamento da lâmpada: achado e corrigido, sem commit.** O Paulo instalou o APK 0.2.0 e o app fechava ao trocar o tema. Com o celular no adb (`adb logcat -b crash`), o erro era `StackOverflowError` em `CanvasDrawScope.getDensity`, vindo de `ThemeReveal.kt`: um `2.dp.toPx()` dentro de `layer.record { }`. Correção: a borda do círculo é medida na composição e passada em px. O `RevealTest.kt` ganhou um teste que entrega um quadro congelado ao `ThemeRevealHost` (`capture`), falhava com o mesmo erro antes da correção e passa depois. App: 196 testes, lint sem erros. No celular (moto g56 5G, Android 16), APK release instalado por cima: 8 trocas de tema, o círculo visto no meio, mesmo processo, nenhuma falha nova. O APK que o Paulo distribuiria (0.2.0) ainda tem o erro: gere outro antes de mandar a alguém.
+- **Nota do admin por usuário, escrita e testada, sem commit e fora da produção** (pedido do Paulo em 2026-12-07): `Brief.ts`, rota `POST /api/admin/users/<id>/brief`, cartão no `web/admin.html`, encaixe em `Chat.context` (`Server.ts`). Suíte no Linux: 154 de 154. Cartão visto no painel com `?mock=1`.
+- **Dados de fora (rede Croc), só conversado:** o Paulo quer que um usuário que é cliente dele (rede Croc, lojas) tenha no Elumem os dados das lojas. A recomendação dada foi uma rota privada no sistema do cliente, que o servidor do Elumem consulta com um token (URL e token por usuário no admin, resposta em texto curto, guardada por alguns minutos e mostrada junto com a nota do admin); MCP ficou descartado por ser complexo demais para isso. O Paulo disse que ia mandar o contexto do sistema; nada foi escrito.
+- **Fase 4 (celular como sentidos) escrita e testada, sem commit e fora da produção.**
+  - Servidor: `Senses.ts` (`users/<id>/senses.json`, rota `POST /api/senses`), encaixe em `Chat.context` (`Server.ts`) e em `Elumem.ts`, seção "What you are told from outside" no `prompt.txt`, `Senses.test.ts`.
+  - Android: `senses/Senses.kt` (escolhas, envio, job da agenda, leitura da cidade e da agenda), `Api.senses`, chaves "Onde estou" e "Minha agenda" em Ajustes (`SettingsSheet.kt`, `ElumemRoot.kt`), `senses_strings.xml`, permissões no manifesto, `SensesTest.kt`.
+  - O build de debug passou a ser `com.paulo.elumem.dev` ("Elumem dev"), para conviver com o app de verdade no celular.
+  - Verificado: suíte do servidor no Linux, 158 de 158; app, 206 testes e lint sem erros; no celular do Paulo, build de debug com servidor local (`adb reverse tcp:8788 tcp:8788`): entrar com código, o grupo novo em Ajustes, o pedido de localização aproximada do Android ao ligar "Onde estou" e, com as duas permissões dadas pelo Paulo, a cidade (cidade, estado e país, sem coordenadas) e a agenda (título, horário, local) chegando ao `senses.json` do servidor.
+  - Não verificado: nada com um modelo de verdade; o envio da agenda com o app fechado (job de 12 h); uma mudança de cidade.
+  - O "Elumem dev" ficou instalado no celular do Paulo, com sessão num servidor local que só existe com o PC ligado. Pode ser desinstalado sem afetar o app de verdade.
+- **Fase 5 (celular como mãos) escrita e testada, sem commit e fora da produção.**
+  - Servidor: `Hands.ts` (fila em `users/<id>/hands.json`, rotas `GET /api/hands` e `POST /api/hands/done`), ferramentas `event` e `alarm` em `Skills.ts`, push `hands` em `Push.ts`, encaixe em `Chat.context` e em `Elumem.ts`, seção "What the phone does for you" no `prompt.txt`, `Hands.test.ts`.
+  - Android: `hands/Hands.kt` (busca a fila, grava na agenda, pede o alarme ao relógio, guarda o resultado até o servidor ouvir), `Api.hands` e `Api.handDone`, pedido de permissão da agenda em `ElumemRoot.kt`, push em `ElumemMessagingService.kt`, rótulos em `hands_strings.xml`, permissões `WRITE_CALENDAR` e `SET_ALARM`, `HandsTest.kt`.
+  - Verificado: suíte do servidor no Linux, 165 de 165; app, 217 testes e lint sem erros; prova num servidor de verdade no Linux com sessão: fila vazia, dois pedidos entregues, respostas aceitas, pedido desconhecido recusado (400), 401 sem sessão, e o texto que o turno seguinte lê. Os binários (`deploy/vm/build.sh`) compilam com tudo isto.
+  - No celular, com autorização do Paulo ("Sim, pode testar"), build de debug e servidor local, pedidos postos direto na fila (sem modelo):
+    - o compromisso "Teste do Elumem (pode apagar)", em 2026-12-08 às 15:00, foi gravado na agenda dele e lido de volta pelo próprio app (`senses.json`);
+    - a permissão de gravar veio sem diálogo, porque a de ler já estava dada (mesmo grupo no Android);
+    - **defeito achado e corrigido:** o aparelho tem dois apps de relógio (Google e AMdroid), então o Android abriu a tela "abrir com", nenhum alarme foi criado e o app disse "feito". Agora o app de relógio é chamado pelo nome: o do próximo alarme a tocar, senão o do aparelho (`PhoneClock.pick`, teste novo no `HandsTest.kt`). Repetido no celular: o AMdroid criou o alarme das 15:00 e mostrou o aviso dele por cima do chat. App: 218 testes, lint sem erros;
+    - sobrou no aparelho: o compromisso de teste, o alarme de teste no AMdroid e o "Elumem dev".
+  - Não verificado: nada com um modelo de verdade (a espera de 6 s da ferramenta); o diálogo de permissão num aparelho que nunca deu a agenda; o push `hands` com o app fechado; um aparelho sem nenhum alarme marcado e com dois relógios (cai no relógio de fábrica).
+  - Fora desta fase: cerca geográfica; alterar ou apagar o que já foi criado no celular.
+- **Fase 6 (backup para fora da VM) escrita, sem commit e não instalada.** `deploy/vm/backup.sh`, `elumem-backup.service`, `elumem-backup.timer`, `backup-install.sh`, seção nova no `deploy/README.md`, e o estado do último backup na Visão geral do painel (`Admin.ts`, `web/admin.html`, teste no `Admin.test.ts`). Testado no WSL com um restic simulado. Para instalar, o Paulo precisa criar o bucket e o token e autorizar o `apt-get install restic` na VM.
+- **Próximo passo:** o Paulo decide se as fases 3 a 6 vão para commit e produção (servidor antes do APK; suba o `versionCode`). Depois, testar no celular (item 5 da lista "Próximos passos", mais abrir uma página) e as perguntas em aberto. O trabalho de tema entrou no APK como veio; o Paulo ainda não disse se está pronto.
 
 ## Resumo em três linhas
 
@@ -29,10 +57,10 @@ O Paulo aprovou este plano, nesta ordem:
 
 1. **Busca na memória** (só servidor). Feito.
 2. **Lembretes confiáveis** (servidor + Android). Servidor feito e provado; Android escrito sem compilar.
-3. **Páginas HTML**: uma ferramenta `page(nome, título, html)` para o Elumem escrever resumos bonitos e o app mostrar. Não começado.
-4. **Celular como sentidos**: o app informa de tempos em tempos a cidade e a agenda, e isso aparece no contexto do turno (`Chat.context`). Não começado.
-5. **Celular como mãos**: criar evento na agenda, alarme; cerca geográfica depois. Não começado.
-6. **Backup para fora da VM**: script + timer em `deploy/vm/`. Não começado.
+3. **Páginas HTML**: uma ferramenta `page(nome, título, html)` para o Elumem escrever resumos bonitos e o app mostrar. Escrito e testado em 2026-12-07; sem commit, fora da produção, nunca visto num celular.
+4. **Celular como sentidos**: o app informa de tempos em tempos a cidade e a agenda, e isso aparece no contexto do turno (`Chat.context`). Escrito e testado em 2026-12-07; sem commit, fora da produção.
+5. **Celular como mãos**: criar evento na agenda, alarme; cerca geográfica depois. Evento e alarme escritos e testados em 2026-12-07; sem commit, fora da produção, nunca vistos num celular.
+6. **Backup para fora da VM**: script + timer em `deploy/vm/`. Escrito em 2026-12-07; sem commit e não instalado (faltam bucket e token).
 
 Antes disso, na mesma sessão, entraram perfil, relógio, lembretes, notas próprias (`self`), iniciativa própria e reflexão noturna. Tudo descrito no `CLAUDE.md`.
 
@@ -97,7 +125,7 @@ Não verificado:
 4. **Publicar**, nesta ordem: servidor primeiro (`deploy/vm/build.sh`, `scp`, `install.sh`), depois gerar o APK. Um APK novo com servidor antigo não quebra, mas fica sem lista e sem alarme local.
 5. **Testar num celular**: pedir um lembrete para daqui a 2 minutos, fechar o app, ver tocar; repetir em modo avião; testar "Feito", "Adiar 1h" e reiniciar o aparelho com um lembrete pendente.
 6. **Antes de liberar para os amigos:** definir o limite mensal padrão no admin, ler o log de uma reflexão noturna em `users/<id>/docs/agent/` e ver uma conversa real com a persona.
-7. Seguir o plano: fase 3 (páginas HTML), fase 4 (sentidos), fase 5 (mãos), backup.
+7. Seguir o plano: publicar a fase 3 (páginas HTML) quando o Paulo pedir, depois fase 4 (sentidos), fase 5 (mãos), backup.
 
 ## Achados da revisão do Kotlin
 
@@ -145,11 +173,15 @@ O contrato com o servidor foi conferido e bate: campos do `GET`, corpos de `seen
 
 ## Perguntas em aberto para o Paulo
 
-- **WebView para as páginas HTML.** O `CLAUDE.md` diz "app nativo, sem WebView". A fase 3 precisa de **uma** tela de visualização isolada com WebView (sem acesso à sessão, sem rede além do próprio HTML). O Paulo pediu o recurso, mas não confirmou essa exceção em palavras. Confirme antes de escrever e registre no `CLAUDE.md`.
+- **WebView para as páginas HTML: respondido em 2026-12-07.** O Paulo aprovou uma tela só, isolada, para as páginas interativas. Está no `CLAUDE.md`.
+- **Achado 5 da revisão do Kotlin** (confirmar o lembrete ao servidor só quando a notificação foi mesmo postada) e **o trabalho de tema** (está pronto?) seguem sem resposta.
+- **Limite mensal padrão:** hoje é ilimitado, e a reflexão noturna já roda em produção.
 - **Backup.** O Paulo achava que já existia backup no R2. Não existe para o Elumem: o R2 da VM é o `trama-backup`, da Trama, que **não pode ser usado**. Falta o Paulo criar um bucket novo com token próprio. O repositório só tem um procedimento manual no `deploy/README.md`.
-- **Firebase** continua pendente (projeto `com.paulo.elumem`, `service-account.json` e `google-services.json` em admin → Push). Sem isso não há push, e os lembretes dependem só do alarme local e de o app estar aberto.
+- **Firebase:** resolvido em 2026-12-07 (ver a atualização no topo). O passo do `deploy/README.md` que manda copiar o `google-services.json` para `android/app/` está desatualizado: o app recebe a configuração do servidor.
 
 ## Detalhes que economizam tempo
+
+- No Windows, dois `save` seguidos do mesmo arquivo no mesmo processo falham com `EPERM` no `rename` (o `Disk.wrote` ainda está no `fsync` do arquivo anterior). Só acontece em desenvolvimento no Windows; no Linux não. Para pôr pedidos de teste na fila de um servidor local, use um processo por pedido e termine o script com `process.exit(0)` (o `Disk` mantém o processo vivo).
 
 - **Notificação de lembrete:** tag `elumem-reminder-<rid>-<due>`, id 0. O servidor usa a mesma tag no estilo `notification` do FCM; no estilo `data` (o padrão) quem monta a notificação é o app.
 - **Estilo `notification` do FCM:** com o app em segundo plano o Android mostra o push sozinho e o código do app não roda. Nesse caso o app não confirma, e o alarme local toca de novo por cima (mesma tag, segundo som). O padrão `data` não tem esse problema. Se alguém trocar o estilo no admin, isso aparece.

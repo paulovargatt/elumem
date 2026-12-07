@@ -12,6 +12,7 @@ Decisões do Paulo, que não devem ser reabertas:
 - **Uma chave de API só**, do servidor, controlada pelo Paulo. Funciona em dois modos, trocáveis no painel admin junto com as chaves: Anthropic direto ou OpenRouter.
 - **Painel admin** em `/admin`: uso e custo por usuário, limites, bloqueio, chaves, modo, push.
 - **App Android nativo** (Kotlin/Compose, sem WebView): voz com transcrição, compartilhar para o app, push nativo via FCM.
+  - **Única exceção ao "sem WebView"** (Paulo, 2026-12-07): uma tela só, isolada, que mostra as páginas interativas que o Elumem escreve (resumos e demos). Ela não tem acesso à sessão nem à rede, e nenhuma outra tela do app usa WebView.
 - **Privacidade/LGPD fora de escopo**: é um projeto pessoal, de uso privado.
 - **Design:** light mode "B · Luz". A marca é "Anéis de luz": discos translúcidos em volta de um núcleo índigo aceso, com o wordmark "elumem". O Paulo ainda não confirmou essa marca em definitivo.
 
@@ -30,6 +31,18 @@ Decisões do Paulo, que não devem ser reabertas:
   - `Push.ts`: FCM HTTP v1. O estilo padrão é `data`.
   - `Cli.ts`: ferramentas do admin pela linha de comando.
   - `Profile.ts`: dois documentos que não somem com o tempo, mostrados ao modelo no início de cada turno: o perfil do usuário (`users/<id>/profile.json`, até 6 KB) e as notas do próprio Elumem (`self.json`, até 3 KB; a seção `pensamentos` guarda o que ele quer puxar na próxima conversa). O usuário nunca vê as notas.
+  - `Brief.ts`: o que o admin conta ao Elumem sobre um usuário (`users/<id>/brief.txt`, até 6 KB), escrito no painel, no cartão "O que o Elumem sabe pelo admin" (`POST /api/admin/users/<id>/brief` com `{text}`). O modelo lê no início de cada turno, depois do perfil, e a reflexão noturna também. O usuário não vê o texto e nenhuma ferramenta do Elumem o altera. Não confunda com a "Nota" da conta, que é só do admin e nunca vai ao modelo.
+  - `Senses.ts`: o que o celular conta sozinho ao Elumem, cada coisa só se o usuário ligou no app: a cidade onde ele está (nunca coordenadas: o app transforma a localização aproximada no nome da cidade) e a agenda dos próximos dias (título, horário e local de cada compromisso, nada mais).
+    - Fica em `users/<id>/senses.json`. O modelo lê no início de cada turno, depois da nota do admin (`Chat.context`), e a reflexão noturna também. Nenhuma ferramenta altera.
+    - Envelhece sozinho: a cidade vale como "onde está" por 2 dias sem confirmação, depois vira "visto por último em" e some aos 30 dias; a agenda some 3 dias depois da última leitura. São guardados até 40 compromissos e mostrados os dos próximos 7 dias (até 20).
+    - Rota do app (`Senses.http`, só com sessão): `POST /api/senses` com `{place?, events?}`. Campo ausente fica como está; `null` apaga (o usuário desligou). `place` é `{city, region, country}`; cada item de `events` é `{title, start, end, all_day, where}`, com horas em ms (dia inteiro: meias-noites em UTC, como a agenda do Android guarda).
+  - `Hands.ts`: o que o Elumem pede ao celular para fazer nos apps do próprio aparelho: um compromisso na agenda (`event`) ou um alarme no relógio (`alarm`). São só pedidos, numa fila que o app esvazia; nada supõe um celular sempre conectado (não é o mecanismo de "device" do upstream).
+    - Fica em `users/<id>/hands.json`: os pedidos dos últimos 7 dias e quando o app olhou a fila pela última vez. No máximo 10 esperando.
+    - A ferramenta espera até 6 s pela resposta do celular, para o Elumem poder dizer "pronto" com verdade. O que chegar depois disso aparece no início de um turno seguinte (`Hands.show` em `Chat.context`), junto com o que ainda espera; o que a ferramenta já devolveu não é repetido.
+    - Um pedido tem prazo (`until`): evento, 24 h; alarme que toca uma vez, até a próxima vez que aquela hora chegar (criado depois, tocaria um dia atrasado). Passado o prazo ele não é mais entregue e o Elumem é avisado.
+    - Um push de tipo `hands`, sem título nem corpo, só manda o app olhar a fila. Um app antigo descarta esse push.
+    - Rotas do app (`Hands.http`, só com sessão): `GET /api/hands` (o que espera) e `POST /api/hands/done` com `{id, ok, note}`. A `note` é texto do app para o modelo, em inglês.
+    - O Elumem não altera nem apaga o que o celular já fez. A reflexão noturna não tem essas ferramentas.
   - `Clock.ts`: hora no fuso do usuário. O fuso padrão é `America/Sao_Paulo`; o app envia o dele em `/ws?tz=`.
   - `Remind.ts`: lembretes (tabelas `reminders` e `zones`) e o relógio que os dispara a cada 15 s. Modo `say` entrega o texto sem chamar a IA; modo `wake` acorda o Elumem com uma nota `[Agenda]`.
     - Iniciativa própria (`own`): um retorno que ninguém pediu. Sempre `wake`, uma vez só, entre 8h e 22h do usuário, no máximo 3 por semana. Depois de 2 sem resposta do usuário, o próximo é descartado sem ser dito (`Chat.remind`); o mesmo acontece se o limite de gasto estourou.
@@ -42,7 +55,11 @@ Decisões do Paulo, que não devem ser reabertas:
     - O push de lembrete leva `rid`, `due` e `fid` nos dados, e a tag da notificação é `elumem-reminder-<rid>-<due>`. O alarme local do app deve usar a mesma tag, para a notificação não aparecer duas vezes.
   - `Night.ts` + `night.txt`: reflexão noturna. Entre 3h e 5h do fuso do usuário, uma vez por noite (tabela `nights`), e só se ele escreveu desde a noite anterior, um agente próprio (papel `night` em `Tools.ts`) relê o dia, atualiza perfil e notas e pode agendar um retorno próprio. Não deixa mensagem no chat, não aparece no app e não é retomado após um restart. Custa uma chamada de agente por usuário ativo por noite; `UNII_NIGHT=off` desliga.
   - `Recall.ts`: busca na memória. `recall(palavras)` acha mensagens pelo texto, sem diferenciar acento nem maiúscula, e `day(data)` lista o que foi dito num dia do usuário. O índice fica em `users/<id>/recall.db` (FTS5 do SQLite), é atualizado a cada busca e pode ser apagado: ele se refaz a partir do chat. Não indexa chamadas de ferramenta nem as saídas delas, e a busca ignora o turno em andamento.
-  - `Skills.ts`: as ferramentas `profile`, `self`, `remind`, `reminders`, `unremind`, `recall` e `day` do agente. A reflexão noturna recebe `profile`, `self`, `remind` (sempre próprio), `reminders`, `recall` e `day`.
+  - `Pages.ts`: as páginas que o Elumem escreve para o usuário olhar (resumo, comparativo, plano com caixas de marcar, calculadora pequena). Cada página é um documento HTML inteiro, com CSS e JavaScript embutidos.
+    - Ficam em `users/<id>/pages`: um `<nome>.html` por página e um `index.json` com título, data e tamanho. Limites: 100 páginas por usuário, 100 KB por página, título de até 120 caracteres, nome só com minúsculas, dígitos e hífen (até 40).
+    - O HTML é do modelo, então roda trancado onde for aberto: os scripts da própria página rodam, mas nada sai para a rede e nada alcança a sessão. No navegador isso vem do CSP que o servidor envia (`sandbox allow-scripts allow-modals; default-src 'none'; ...`); no app, da tela isolada descrita abaixo.
+    - Rotas do app (`Pages.http`, só com sessão): `GET /api/pages` (lista, a mais nova primeiro), `GET /api/pages/<nome>` (o documento, com o CSP) e `POST /api/pages/delete` com `{name}`.
+  - `Skills.ts`: as ferramentas `profile`, `self`, `remind`, `reminders`, `unremind`, `page`, `pages`, `event`, `alarm`, `recall` e `day` do agente. `page(name, title, html)` grava ou reescreve uma página (HTML vazio apaga); `pages` lista, ou devolve o HTML de uma. A reflexão noturna recebe `profile`, `self`, `remind` (sempre próprio), `reminders`, `recall` e `day`, e nunca escreve páginas.
   - As ferramentas de computador do upstream (`shell`, `read`, `write`, `edit`, `computer`) só são listadas quando há um terminal conectado, o que não acontece no Elumem.
 - Dados: SQLite `cloud.db` e chats em JSONL, em `UNII_DIR/users/<id>`.
 - Estilo: cada arquivo começa com um comentário de cabeçalho. Siga o estilo do arquivo que está editando.
@@ -59,8 +76,26 @@ Decisões do Paulo, que não devem ser reabertas:
   - A lista é buscada ao abrir o app, ao voltar para a frente, ao fim de cada turno, quando chega um push e quando um alarme toca.
   - A tela "Lembretes" abre por Ajustes e só lista e cancela. Criar lembrete continua sendo pela conversa.
   - Limite conhecido: um lembrete cancelado em outro aparelho ainda toca neste se o app não buscou a lista depois do cancelamento.
+- Sentidos no celular (`senses/Senses.kt`):
+  - Ajustes → "O que o Elumem percebe" tem duas chaves, desligadas por padrão: "Onde estou" (`ACCESS_COARSE_LOCATION`, só localização aproximada) e "Minha agenda" (`READ_CALENDAR`). Cada uma pede a permissão do Android na hora de ligar.
+  - O app envia o que tem ao entrar e ao voltar para a frente, no máximo a cada 30 minutos. Com o app fechado, só a agenda é enviada (job do WorkManager a cada 12 h); a cidade nunca é lida em segundo plano.
+  - Desligar uma chave, ou tirar a permissão nos ajustes do Android, manda o servidor esquecer; se ele não responder, o pedido é repetido no envio seguinte. Sair da conta apaga as escolhas.
+  - A cidade vem do `Geocoder` do aparelho (pt-BR). Da agenda saem só eventos visíveis, não cancelados e não recusados, dos próximos 14 dias (até 40).
+- Build de debug: o pacote é `com.paulo.elumem.dev` e o nome é "Elumem dev", então ele fica ao lado do app de verdade no mesmo celular. Para apontar para o servidor do PC: `./gradlew installDebug -PelumemServer=http://localhost:8788` e `adb reverse tcp:8788 tcp:8788`.
+- Mãos no celular (`hands/Hands.kt`):
+  - O app busca a fila ao entrar, ao voltar para a frente, ao fim de cada turno, quando chega o push `hands` e enquanto uma chamada `event` ou `alarm` está em andamento no chat.
+  - Compromisso: gravado direto na agenda principal do aparelho (a primeira visível e gravável, a principal da conta antes), com o lembrete padrão dela. Precisa de `READ_CALENDAR` e `WRITE_CALENDAR`; o Android pergunta quando chega o primeiro pedido, com o app na frente. Recusou: o Elumem é avisado. Com a permissão já dada, grava mesmo com o app fechado.
+  - Alarme: criado pelo app de relógio do aparelho (`ACTION_SET_ALARM` sem abrir a tela dele, permissão `SET_ALARM`). O Android só deixa chamar outro app com o Elumem na frente; até lá o pedido fica no servidor.
+    - O app de relógio é sempre chamado pelo nome (`PhoneClock.pick`, com `<queries>` no manifesto): se houver um só, é ele; se houver vários, o do próximo alarme a tocar (o que a pessoa usa), senão o que veio com o aparelho. Sem isso, um celular com dois apps de relógio abre a tela "abrir com" e nenhum alarme é criado.
+    - O relógio não responde de volta: o que o Elumem recebe é "entregue ao app de relógio X", não uma confirmação.
+  - Quem já ligou "Minha agenda" não vê pedido de permissão para gravar: o Android concede a escrita junto, por ser o mesmo grupo.
+  - O resultado de cada pedido fica guardado no aparelho até o servidor confirmar que ouviu, então uma resposta perdida nunca faz o celular repetir a ação.
+- Páginas no celular (`ui/screens/PageScreen.kt`, `ui/screens/PagesScreen.kt`):
+  - Quando o Elumem grava uma página, a chamada `page` aparece no chat como um cartão com o título e "Toque para abrir" (`ChatItem.Tool.page`, `PageCard` em `ChatRows.kt`). A lista de todas abre por Ajustes → "Páginas" e também apaga.
+  - `PageScreen.kt` tem o **único WebView do app** (`PageSandbox`). O app busca o HTML com a sessão dele e entrega ao WebView por `loadDataWithBaseURL(null, ...)`, então a página não tem origem, cookie nem token. Rede bloqueada (`blockNetworkLoads`), sem acesso a arquivos nem a `content://`, sem armazenamento, sem janelas novas, e um CSP `<meta>` inserido logo depois do doctype. Toda navegação é descartada; um link `http/https` tocado pelo usuário abre no navegador do celular.
+  - Não adicione ao WebView ponte JavaScript (`addJavascriptInterface`), cabeçalhos da sessão nem carregamento por URL: a tela existe para mostrar HTML que o modelo escreveu.
 
-**Deploy:** em `deploy/`. Docker + Caddy é opcional. A produção usa `deploy/vm/` (systemd, sem Docker).
+**Deploy:** em `deploy/`. Docker + Caddy é opcional. A produção usa `deploy/vm/` (systemd, sem Docker). O backup diário para fora da VM também fica lá (`backup.sh`, `elumem-backup.service`, `elumem-backup.timer`, `backup-install.sh`).
 
 ## Comandos
 
@@ -76,6 +111,12 @@ cd android && ./gradlew testDebugUnitTest
 **Chave de assinatura do APK:** fica em `~/.elumem-keys/`, com `elumem-release.jks` e `keystore.properties`. Ela **não vai para o git**. Copie a pasta à mão para a máquina nova. Sem a mesma chave, o celular não aceita a atualização e cada pessoa precisa desinstalar e entrar de novo com um código. A memória não se perde, porque fica no servidor.
 
 O `RecorderServiceTest` às vezes falha por questão de tempo e passa ao rodar de novo.
+
+**Testar no celular do Paulo (adb):** o adb fica em `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` e o aparelho (moto g56 5G) já autorizou este PC; ele precisa estar no cabo com a depuração USB ligada.
+
+- Instale o APK **release** com `adb install -r`: ele tem a mesma assinatura do app instalado, então a sessão continua. Um APK de debug tem outra assinatura e exigiria desinstalar.
+- Erro de um travamento: `adb logcat -b crash -d`. Tela: `adb exec-out screencap -p > arquivo.png`. Toque: `adb shell input tap x y`.
+- A tela apaga rápido e um toque com ela apagada se perde: mande `adb shell input keyevent KEYCODE_WAKEUP` antes. Não digite o PIN nem mude ajustes do aparelho.
 
 ## Produção
 
@@ -130,15 +171,22 @@ O `RecorderServiceTest` às vezes falha por questão de tempo e passa ao rodar d
   - As cores de `Lumen` são getters sobre `LumenMode` (`ui/theme/Tokens.kt`, `LumenMode.kt`). Não guarde uma cor `Lumen.X` em `val` de topo nem em `remember` sem a chave do modo.
   - Paletas: `Lumen.Light` ("B · Luz") e `Lumen.Dark` ("B · Noite"). No escuro, os botões preenchidos têm texto escuro (#0B0E2A) sobre índigo claro, por contraste (aprovado pelo Paulo).
   - Movimento em `ui/theme/Motion.kt`. Entrada das mensagens novas, badge de não lidas, visualizador de imagem com zoom, "Copiado", fade do texto em streaming, hápticos por ação.
-  - Os testes (`ThemeTest`) gravam as capturas `N-*` do escuro em `android/app/build/shots`. Falta conferir no celular a lâmpada, o zoom de imagem e o copiar.
+  - Os testes (`ThemeTest`) gravam as capturas `N-*` do escuro em `android/app/build/shots`. A lâmpada foi conferida no celular em 2026-12-07; faltam o zoom de imagem e o copiar.
+  - Dentro de `layer.record { }` (só o `ThemeRevealHost` usa) não leia a densidade do escopo: nada de `toPx()` nem `dp`. Meça fora e passe o valor em px.
+- Páginas HTML, fase 3 do plano (2026-12-07; **sem commit e fora da produção**): `Pages.ts`, as ferramentas `page` e `pages`, as rotas `/api/pages*`, a seção "Pages" do `prompt.txt` e, no app, o cartão no chat, a tela isolada e a lista em Ajustes. Suíte do servidor no Linux: 153 de 153 (`Pages.test.ts` tem 5). App: 194 testes, lint sem erros (`PagesTest.kt` tem 9). Uma prova num servidor real conferiu sessão, CSP, isolamento entre usuários e apagar. **Nunca vista num celular nem com um modelo de verdade**: falta ver se o modelo escreve páginas boas e enxutas, e como o WebView se comporta num aparelho. O cliente web não lista as páginas. Ao publicar, o servidor vai antes do APK.
+- Nota do admin por usuário (`Brief.ts`, 2026-12-07; **sem commit e fora da produção**): testada no `Admin.test.ts` e no `Remind.test.ts` (o texto chega ao turno), e o cartão foi visto no painel com dados de exemplo. Suíte do servidor no Linux: 154 de 154.
+- Sentidos, fase 4 do plano (2026-12-07; **sem commit e fora da produção**): `Senses.ts`, a rota `/api/senses`, a seção "What you are told from outside" do `prompt.txt` e, no app, `senses/Senses.kt`, as duas chaves em Ajustes e as permissões `ACCESS_COARSE_LOCATION` e `READ_CALENDAR`. Suíte do servidor no Linux: 158 de 158 (`Senses.test.ts` tem 4). App: 206 testes, lint sem erros (`SensesTest.kt` tem 10). No celular do Paulo, com o build de debug apontado para um servidor local: o grupo aparece em Ajustes, o Android pede só a localização aproximada, e com as duas permissões dadas por ele a cidade (nomes, sem coordenadas) e a agenda chegaram ao servidor e viraram o texto do início do turno. **Falta ver** o que um modelo de verdade faz com elas, e o envio da agenda com o app fechado (job de 12 h).
+- Mãos, fase 5 do plano (2026-12-07; **sem commit e fora da produção**): `Hands.ts`, as ferramentas `event` e `alarm`, as rotas `/api/hands*`, o push `hands`, a seção "What the phone does for you" do `prompt.txt` e, no app, `hands/Hands.kt` e as permissões `WRITE_CALENDAR` e `SET_ALARM`. Suíte do servidor no Linux: 165 de 165 (`Hands.test.ts` tem 7). App: 218 testes, lint sem erros (`HandsTest.kt` tem 12). As rotas foram provadas num servidor de verdade no Linux, com sessão (fila, resposta, 401 sem sessão, o texto do turno seguinte). No celular do Paulo, com o build de debug e um servidor local, os pedidos postos direto na fila foram cumpridos: o compromisso foi gravado na agenda dele (lido de volta pelo próprio app) e o alarme foi criado pelo AMdroid, o app de despertador que ele usa, sem sair do Elumem. **Falta ver** com um modelo de verdade: se ele chama `event` e `alarm` na hora certa e se a espera de 6 s basta. Também não foi visto: o pedido de permissão da agenda num aparelho que nunca a deu, e o push `hands` com o app fechado. Cerca geográfica ficou para depois.
+- Backup para fora da VM, fase 6 do plano (2026-12-07; **sem commit e não instalado na VM**): `deploy/vm/backup.sh`, `elumem-backup.service`, `elumem-backup.timer` e `backup-install.sh` (restic, cifrado, 05:30 de Brasília, 7 diárias + 4 semanais + 6 mensais). O painel mostra o último backup na Visão geral (`backup/last.json`, lido por `admin_backup` em `Admin.ts`). O script foi testado no WSL com um restic simulado (cópia do banco, arquivo de estado, falha percebida); **nunca rodou com um restic e um bucket de verdade**. Para instalar faltam o bucket e o token próprios do Elumem, que o Paulo ainda não criou, e o `apt-get install restic` na VM, que é dele decidir. Passos em `deploy/README.md`, "Backup para fora da VM".
+- **Travamento da lâmpada, corrigido em 2026-12-07 (sem commit):** no APK 0.2.0 o app fechava ao trocar o tema, com `StackOverflowError`. A causa era um `2.dp.toPx()` dentro do bloco `layer.record { }` do `ThemeRevealHost`: ali a densidade do escopo aponta para ele mesmo e a leitura nunca retorna. A largura da borda agora é medida na composição. O `RevealTest.kt` entrega um quadro congelado ao host e reproduzia o erro antes da correção. Conferido no celular do Paulo (moto g56 5G, Android 16) com um APK release instalado por cima pelo adb: 8 trocas, 5 delas seguidas, sem falha. **O APK distribuído (0.2.0) ainda tem o erro**; o corrigido só está nesse aparelho.
 - Segunda leva de endurecimento (em produção desde 2026-12-07; os testes do servidor e do app passam com ela, mas ela não tem testes próprios no servidor):
   - Servidor: "salas" de memória para trabalho pesado (`Memory.room`: imagem/importação e voz), no máximo 2 áudios no transcritor, 16 envios com corpo ao mesmo tempo (4 por usuário), 1 importação sendo lida e 2 sendo resumidas, até 100 mil mensagens por importação; o espaço em disco é reservado por envio; o transcritor tem limite de 90 s e uma resposta cortada vira erro, sem cobrança; erros internos de um `act` e do admin respondem um texto genérico e vão para o log.
   - Web (`web/src/main.ts`, com o `web/app.js` gerado): a página só explica o acesso por código; imagens são reduzidas para 2048 px antes do envio, até 20 por mensagem.
   - Android: até 20 imagens por mensagem; GIF acima dos limites do servidor vai como primeiro quadro; a cópia crua de uma imagem nunca sobra no cache; build release só aceita servidor `https://` e, sem `-PelumemServer`, aponta para a produção.
   - Deploy: o `install.sh` guarda a unit anterior como `elumem.service.prev` e completa um `/etc/elumem.env` antigo com `UNII_IP_HEADER`.
 - **Pendências:**
-  - Firebase: o Paulo cria o projeto `com.paulo.elumem` e envia o `service-account.json` e o `google-services.json` em admin → Push.
-  - Backup para fora da VM: ainda não existe. Use restic ou rclone com bucket e token próprios, nunca o `trama-backup`. O Litestream não cobre os chats em JSONL.
+  - Firebase: configurado pelo Paulo em 2026-12-07 (projeto `elumem-345ea`, admin → Push mostra "Ativo"). Falta ver um push chegar num celular; nenhum aparelho estava registrado até então.
+  - Backup para fora da VM: os scripts estão prontos em `deploy/vm/`, mas **nada foi instalado**. Faltam um bucket e um token próprios do Elumem (nunca o `trama-backup`) e instalar o restic na VM. O Litestream não cobre os chats em JSONL.
   - Definir no admin um **limite mensal padrão** e um teto de gasto no painel do provedor da chave. Hoje o padrão é ilimitado.
   - Rodar `bun smoke.ts` com chaves reais.
   - Bloquear um usuário não encerra as sessões dele. Para cortar o acesso, use "Encerrar sessões".

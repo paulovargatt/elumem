@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +54,7 @@ import com.paulo.elumem.ui.brand.ElumemMark
 import com.paulo.elumem.ui.brand.MarkState
 import com.paulo.elumem.ui.components.GlassDialog
 import com.paulo.elumem.ui.components.LumenIcon
+import com.paulo.elumem.senses.Senses
 import com.paulo.elumem.ui.components.LumenIcons
 import com.paulo.elumem.ui.components.accentLit
 import com.paulo.elumem.ui.components.card
@@ -63,6 +66,10 @@ import com.paulo.elumem.ui.theme.Motion
 interface SettingsActions {
     fun notifications() {}
     fun reminders() {}
+    fun pages() {}
+    /** The switch of what the phone tells: the city it is in, its calendar's next days. */
+    fun place() {}
+    fun calendar() {}
     fun signOut() {}
     fun dismiss() {}
 }
@@ -73,7 +80,10 @@ interface SettingsActions {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsSheet(account: Account?, app: AppInfo?, notificationsOn: Boolean, server: String, version: String, actions: SettingsActions, reminders: Int? = null) {
+fun SettingsSheet(
+    account: Account?, app: AppInfo?, notificationsOn: Boolean, server: String, version: String, actions: SettingsActions, reminders: Int? = null,
+    senses: Senses.Choice = Senses.Choice(),
+) {
     ModalBottomSheet(
         onDismissRequest = actions::dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -83,7 +93,7 @@ fun SettingsSheet(account: Account?, app: AppInfo?, notificationsOn: Boolean, se
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).background(Lumen.Muted.copy(alpha = .35f), CircleShape)) },
     ) {
-        SettingsContent(account, app, notificationsOn, server, version, actions, Modifier.navigationBarsPadding(), reminders)
+        SettingsContent(account, app, notificationsOn, server, version, actions, Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()), reminders, senses)
     }
 }
 
@@ -93,6 +103,8 @@ fun SettingsContent(
     modifier: Modifier = Modifier,
     /** How many reminders are pending, for the row that opens Lembretes; null: not known yet. */
     reminders: Int? = null,
+    /** What the person lets the phone tell Elumem by itself. */
+    senses: Senses.Choice = Senses.Choice(),
 ) {
     var confirm by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -120,11 +132,7 @@ fun SettingsContent(
             SettingRow(LumenIcons.Bell, stringResource(R.string.settings_notifications),
                 stringResource(if (notificationsOn) R.string.settings_notifications_on else R.string.settings_notifications_off), actions::notifications,
                 checked = notificationsOn) {
-                // only an indicator: the whole row is the switch (one target, one tick, one TalkBack stop)
-                Switch(
-                    notificationsOn, null,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Lumen.Accent, checkedThumbColor = Lumen.OnAccent, uncheckedTrackColor = Lumen.Chip, uncheckedBorderColor = Lumen.Hairline, uncheckedThumbColor = Lumen.Muted),
-                )
+                Toggle(notificationsOn)
             }
             Divider()
             SettingRow(
@@ -137,7 +145,19 @@ fun SettingsContent(
                 actions::reminders,
             ) { LumenIcon(LumenIcons.ChevronRight, 20.dp, Lumen.Muted) }
             Divider()
+            SettingRow(LumenIcons.File, stringResource(R.string.settings_pages), stringResource(R.string.settings_pages_hint), actions::pages) {
+                LumenIcon(LumenIcons.ChevronRight, 20.dp, Lumen.Muted)
+            }
+            Divider()
             SettingRow(LumenIcons.Server, stringResource(R.string.settings_server), server.removePrefix("https://").removePrefix("http://"), null)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.settings_senses), style = Elumem.type.meta, color = Lumen.Muted, modifier = Modifier.padding(horizontal = 8.dp).semantics { heading() })
+            Group {
+                SettingRow(LumenIcons.Globe, stringResource(R.string.settings_place), stringResource(R.string.settings_place_hint), actions::place, checked = senses.place) { Toggle(senses.place) }
+                Divider()
+                SettingRow(LumenIcons.Calendar, stringResource(R.string.settings_calendar), stringResource(R.string.settings_calendar_hint), actions::calendar, checked = senses.calendar) { Toggle(senses.calendar) }
+            }
         }
         Group {
             SettingRow(LumenIcons.LogOut, stringResource(R.string.settings_signout), null, { confirm = true }, tint = Lumen.Danger)
@@ -149,6 +169,13 @@ fun SettingsContent(
         stringResource(R.string.settings_signout), onConfirm = { confirm = false; actions.signOut() }, onDismiss = { confirm = false }, danger = true,
     )
 }
+
+/** Only an indicator: the whole row is the switch (one target, one tick, one TalkBack stop). */
+@Composable
+private fun Toggle(on: Boolean) = Switch(
+    on, null,
+    colors = SwitchDefaults.colors(checkedTrackColor = Lumen.Accent, checkedThumbColor = Lumen.OnAccent, uncheckedTrackColor = Lumen.Chip, uncheckedBorderColor = Lumen.Hairline, uncheckedThumbColor = Lumen.Muted),
+)
 
 @Composable
 private fun Group(content: @Composable ColumnScope.() -> Unit) {

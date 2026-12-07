@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_back">Voltar</string>
+
+    <!-- a page's card in the conversation, and its tool call's label -->
+    <string name="chat_tool_page">Escreveu a página: %1$s</string>
+    <string name="chat_tool_page_bare">Escreveu uma página</string>
+    <string name="chat_tool_page_removed">Removeu uma página</string>
+    <string name="chat_tool_pages">Conferiu as páginas</string>
+    <string name="page_open">Abrir página</string>
+    <string name="page_card_hint">Toque para abrir</string>
+
+    <!-- Ajustes -->
+    <string name="settings_pages">Páginas</string>
+    <string name="settings_pages_hint">O que o Elumem escreveu para você ver</string>
+
+    <!-- the page's own screen -->
+    <string name="page_gone_title">Página não encontrada</string>
+    <string name="page_gone_body">Ela foi apagada ou reescrita com outro nome. Peça de novo na conversa.</string>
+    <string name="page_offline_title">Sem conexão</string>
+    <string name="page_offline_body">Não consegui buscar a página no servidor.</string>
+    <string name="page_retry">Tentar de novo</string>
+
+    <!-- the Páginas screen -->
+    <string name="pages_title">Páginas</string>
+    <string name="pages_empty_title">Nenhuma página</string>
+    <string name="pages_empty_body">Peça na conversa: “faz uma página com o resumo da viagem” ou “monta um comparativo dos três orçamentos”.</string>
+    <string name="pages_offline">Sem conexão com o servidor.</string>
+    <string name="pages_delete">Apagar página</string>
+    <string name="pages_delete_title">Apagar esta página?</string>
+    <string name="pages_keep">Manter</string>
+</resources>

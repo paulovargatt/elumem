@@ -2,7 +2,9 @@ package com.paulo.elumem.data
 
 import android.app.Application
 import androidx.room.Room
+import com.paulo.elumem.hands.Hands
 import com.paulo.elumem.push.Reminders
+import com.paulo.elumem.senses.Senses
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockWebServer
 import org.robolectric.RuntimeEnvironment
@@ -15,6 +17,10 @@ internal class TestEnv {
     /** Reminders: syncs left to the job that waits for the network, and syncs asked for in the background. */
     var deferred = 0
     var kicked = 0
+    /** Senses: whether the job that tells the calendar with the app closed is wanted. */
+    var sensesJob = false
+    /** Hands: times the phone was told to look for what Elumem asked of it. */
+    var handsKicked = 0
 
     init {
         Session.reset()
@@ -25,6 +31,12 @@ internal class TestEnv {
         Reminders.reset()
         Reminders.schedule = { deferred++ }
         Reminders.background = { kicked++ }
+        // what the phone tells by itself: no WorkManager either, and each test puts in its own sources
+        Senses.reset()
+        Senses.schedule = { _, on -> sensesJob = on }
+        // what Elumem asks the phone to do: only when a test looks
+        Hands.reset()
+        Hands.background = { handsKicked++ }
         runBlocking { Session.setServer(ctx, server.url("/").toString()) }
     }
 
@@ -35,6 +47,8 @@ internal class TestEnv {
     fun close() {
         server.shutdown()
         OutboxDb.use(null)
+        Senses.reset()
+        Hands.reset()
         Session.reset()
         Api.reset()
     }

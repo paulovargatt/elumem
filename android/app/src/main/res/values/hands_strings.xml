@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- what Elumem asks the phone to do (hands/Hands.kt): the calls as the chat shows them -->
+    <string name="chat_tool_event">Pediu para marcar na agenda: %1$s</string>
+    <string name="chat_tool_event_bare">Pediu para marcar na agenda</string>
+    <string name="chat_tool_alarm">Pediu um alarme para %1$s</string>
+    <string name="chat_tool_alarm_bare">Pediu um alarme</string>
+</resources>

@@ -4,6 +4,7 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.paulo.elumem.data.AppState
 import com.paulo.elumem.data.Session
+import com.paulo.elumem.hands.Hands
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,11 +24,22 @@ class ElumemMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        if (nudge(this, message.data)) return
         val msg = PushPayload.parse(message.data, message.notification?.title, message.notification?.body) ?: return
         handle(this, msg)
     }
 
     companion object {
+        /**
+         * A push that shows nothing: the server only says Elumem asked this phone to do something (type "hands"),
+         * and the phone looks. True if [data] was one.
+         */
+        internal fun nudge(ctx: android.content.Context, data: Map<String, String>): Boolean {
+            if (data["type"] != "hands") return false
+            if (Session.account(ctx).value != null) Hands.kick(ctx)
+            return true
+        }
+
         /**
          * Shows [msg]: a reply unless the chat is on screen right now (it is there already); a reminder always
          * (the user asked to be told at that time, wherever they are), but once (Reminders.show). True if it

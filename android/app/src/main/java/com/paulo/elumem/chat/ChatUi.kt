@@ -87,7 +87,25 @@ sealed interface ChatItem {
         val id: Int?, val label: String, val detail: String?, val output: List<MdBlock> = emptyList(),
         val call: ToolCall? = null, val failed: Boolean = false, val running: Boolean = false, val date: Long? = null,
         override val depth: Int = 0, override val key: String = "m:$id",
-    ) : ChatItem
+    ) : ChatItem {
+        /**
+         * The page this call wrote, once the server said so: null for any other call, one not answered yet, one
+         * refused, or one that removed its page (empty html). The name as the server keeps it (trimmed, lowercase).
+         */
+        val page: PageRef?
+            get() {
+                val c = call ?: return null
+                if (c.name != "page" || detail == null || failed || running) return null
+                fun str(k: String) = (c.input[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+                val name = str("name")?.trim()?.lowercase().orEmpty()
+                val title = str("title")?.trim().orEmpty()
+                if (name.isEmpty() || title.isEmpty() || str("html").isNullOrBlank()) return null
+                return PageRef(name, title)
+            }
+    }
+
+    /** A page a `page` call wrote, for its card in the conversation. */
+    data class PageRef(val name: String, val title: String)
 
     /** A sub-agent's report (tap the name: its page). */
     data class AgentReport(

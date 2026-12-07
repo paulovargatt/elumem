@@ -27,6 +27,7 @@ import type { Accounts, Ctx } from "./Elumem.ts";
 import type { Totals } from "./Usage.ts";
 import { Access } from "./Access.ts";
 import { Billing } from "./Billing.ts";
+import { Brief } from "./Brief.ts";
 import { Cloud, type User } from "./Cloud.ts";
 import { Provider } from "./Provider.ts";
 import { Push } from "./Push.ts";
@@ -112,6 +113,7 @@ const ROUTES: Route[] = [
   ["POST", /^users$/,                    (x) => admin_create(x)],
   ["GET",  /^users\/([1-9]\d{0,14})$/,         (x) => admin_user(x)],
   ["POST", /^users\/([1-9]\d{0,14})$/,         (x) => admin_update(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/brief$/,  (x) => admin_brief(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/code$/,   (x) => admin_code(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/revoke$/, (x) => admin_revoke(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/delete$/, (x) => admin_delete(x)],
@@ -254,7 +256,21 @@ function admin_overview(x: Call): Response {
     cache_ratio : Usage.cache_ratio(db, since),
     provider    : { mode: s.mode, pin: s.pin, voice: s.voice, keys: s.keys },
     fx_brl      : s.fx_brl,
+    backup      : admin_backup(),
   });
+}
+
+// how the last backup to outside the machine went, as its script left it
+// (deploy/vm/backup.sh: backup/last.json in the data dir): when, whether
+// it worked, and the step it stopped at. null: none was ever made here
+function admin_backup(): { at: number; ok: boolean; step: string } | null {
+  try {
+    const got = JSON.parse(fs.readFileSync(config.DIR + "/backup/last.json", "utf8"));
+    const at = Number(got?.at);
+    return Number.isFinite(at) && at > 0 ? { at, ok: got.ok === true, step: String(got.step ?? "").slice(0, 40) } : null;
+  } catch {
+    return null;
+  }
 }
 
 function admin_create(x: Call): Response {
@@ -294,6 +310,8 @@ function admin_user(x: Call): Response {
     series   : Usage.series(db, 30, x.id, now),
     sessions : Access.sessions(x.cloud, x.id),
     code     : Access.pending(x.cloud, x.id),
+    brief    : Brief.load(Brief.dir(x.id)),
+    brief_max: Brief.MAX,
   });
 }
 
@@ -317,6 +335,22 @@ function admin_update(x: Call): Response {
     Admin.log(x.cloud.db, x.me.login, what);
   }
   return admin_json({ user: Admin.row(x.cloud, x.id) });
+}
+
+// what the admin tells Elumem about a user (Brief.ts): read at the start
+// of their next turn's message
+function admin_brief(x: Call): Response {
+  const m = Access.member(x.cloud, x.id);
+  if (m === null) {
+    return admin_error(404, UNKNOWN);
+  }
+  const why = Brief.set(Brief.dir(m.id), x.body.text);
+  if (why !== null) {
+    return admin_error(400, why);
+  }
+  const brief = Brief.load(Brief.dir(m.id));
+  Admin.log(x.cloud.db, x.me.login, (brief === "" ? "apagou" : "escreveu") + " o que o Elumem sabe de " + m.login + " pelo admin" + (brief === "" ? "" : " (" + Buffer.byteLength(brief) + " bytes)"));
+  return admin_json({ brief });
 }
 
 function admin_code(x: Call): Response {

@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -53,7 +54,7 @@ import kotlin.math.max
  */
 @Stable
 class ThemeReveal internal constructor(
-    private val layer: GraphicsLayer,
+    private val capture: suspend () -> ImageBitmap?,
     private val scope: CoroutineScope,
     private val ctx: Context,
     private val reduced: Boolean,
@@ -81,7 +82,7 @@ class ThemeReveal internal constructor(
         job = scope.launch {
             try {
                 // the layer holds the frame as drawn, a running reveal included: the new run starts from it
-                val img = runCatching { layer.toImageBitmap() }.getOrNull()
+                val img = runCatching { capture() }.getOrNull()
                 // the capture first: drawn with the old origin and progress it still matches the screen, so a frame
                 // while snapTo waits for the cancelled animation shows nothing new; origin and mode then change together
                 shot = img
@@ -113,19 +114,29 @@ val LocalThemeReveal = staticCompositionLocalOf<ThemeReveal?> { null }
  * app. It also keeps that window in step with the mode (not the share sheet's, which floats over other apps).
  */
 @Composable
-fun ThemeRevealHost(content: @Composable () -> Unit) {
+fun ThemeRevealHost(content: @Composable () -> Unit) = ThemeRevealHost(null, content)
+
+/**
+ * [capture]: tests only, the frozen frame handed over instead of the layer's own capture, which only a phone's
+ * GPU gives (so the overlay's drawing runs on the JVM too).
+ */
+@Composable
+internal fun ThemeRevealHost(capture: (suspend () -> ImageBitmap?)?, content: @Composable () -> Unit) {
     WindowFollowsMode(LumenMode.dark)
     val layer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current.applicationContext
     val reduced = Elumem.reducedMotion
-    val reveal = remember(layer, reduced) { ThemeReveal(layer, scope, ctx, reduced) }
+    val reveal = remember(layer, reduced, capture) { ThemeReveal(capture ?: { layer.toImageBitmap() }, scope, ctx, reduced) }
+    // measured here, not while drawing: inside layer.record the scope's own density resolves to itself, and
+    // a toPx() there never returns (StackOverflowError on the first frame of the circle, app 0.2.0)
+    val rim = with(LocalDensity.current) { 2.dp.toPx() }
     Box(
         Modifier.fillMaxSize().drawWithContent {
             // the overlay is recorded too, so a capture is exactly what is on screen
             layer.record {
                 this@drawWithContent.drawContent()
-                drawRevealOverlay(reveal)
+                drawRevealOverlay(reveal, rim)
             }
             drawLayer(layer)
         },
@@ -134,8 +145,11 @@ fun ThemeRevealHost(content: @Composable () -> Unit) {
     }
 }
 
-/** The frozen frame of the old mode over the new one: faded out, or cut by the growing circle. */
-private fun DrawScope.drawRevealOverlay(reveal: ThemeReveal) {
+/**
+ * The frozen frame of the old mode over the new one: faded out, or cut by the growing circle with a rim [rim] px
+ * wide. Called inside layer.record: nothing here may read the scope's density (no toPx, no dp).
+ */
+private fun DrawScope.drawRevealOverlay(reveal: ThemeReveal, rim: Float) {
     val img = reveal.shot ?: return
     val p = reveal.progress.value
     if (reveal.fade) {
@@ -148,7 +162,7 @@ private fun DrawScope.drawRevealOverlay(reveal: ThemeReveal) {
     val hole = Path().apply { addOval(Rect(o, r)) }
     clipPath(hole, ClipOp.Difference) { drawImage(img) }
     // a thin rim of light on the moving edge, fading as it travels
-    if (r > 0f) drawCircle(Lumen.Accent, r, o, alpha = .45f * (1f - p), style = Stroke(2.dp.toPx()))
+    if (r > 0f) drawCircle(Lumen.Accent, r, o, alpha = .45f * (1f - p), style = Stroke(rim))
 }
 
 /**

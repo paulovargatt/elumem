@@ -5,9 +5,11 @@ import com.paulo.elumem.capture.Recorder
 import com.paulo.elumem.data.AppState
 import com.paulo.elumem.data.Outbox
 import com.paulo.elumem.data.Session
+import com.paulo.elumem.hands.Hands
 import com.paulo.elumem.push.Notifications
 import com.paulo.elumem.push.Push
 import com.paulo.elumem.push.Reminders
+import com.paulo.elumem.senses.Senses
 import com.paulo.elumem.ui.theme.LumenMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +43,8 @@ class ElumemApp : Application() {
                     // no network yet), then from the server's list
                     runCatching { Reminders.rearm(app) }
                     Reminders.kick(app)
+                    Senses.kick(app)
+                    Hands.kick(app)
                 }
             }
         }
@@ -51,6 +55,10 @@ class ElumemApp : Application() {
                 if (Session.account(app).value != null) {
                     Outbox.kick(app)
                     Reminders.kick(app)
+                    // and the phone may be somewhere else by now
+                    Senses.kick(app)
+                    // and Elumem may have asked for something only an app in front can do (an alarm)
+                    Hands.kick(app)
                 }
             }
         }

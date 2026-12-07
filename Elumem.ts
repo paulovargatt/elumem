@@ -17,7 +17,11 @@
 // attaches the runtime settings (Settings.ts).
 //
 // A request not Cloud's own passes Access (codes, /api/app; a signed-in
-// one's session marked seen), then Push, then Admin; none: upstream's.
+// one's session marked seen), then Push, then Remind (the app's
+// reminders), then Pages (the pages Elumem wrote, Pages.ts), then Senses
+// (what the phone tells, Senses.ts), then Hands (what the phone is asked
+// to do, Hands.ts), then Admin;
+// none: upstream's.
 // The routes share a process's context: its gate, and the chats loaded
 // here (Billing.start's map: empty in the supervisor and in tests).
 
@@ -29,6 +33,9 @@ import { Access } from "./Access.ts";
 import { Admin } from "./Admin.ts";
 import { Push } from "./Push.ts";
 import { Night } from "./Night.ts";
+import { Pages } from "./Pages.ts";
+import { Senses } from "./Senses.ts";
+import { Hands } from "./Hands.ts";
 import { Remind } from "./Remind.ts";
 import { Settings } from "./Settings.ts";
 import { Usage } from "./Usage.ts";
@@ -77,7 +84,7 @@ export namespace Elumem {
     return {
       ...Billing.free(cloud),
       account : async (who) => Access.account(cloud, who),
-      http    : async (req, user) => (await Access.http(cloud, req, user, ctx)) ?? (await Push.http(cloud, req, user)) ?? (await Remind.http(cloud, req, user)) ?? (await Admin.http(cloud, req, user, ctx)),
+      http    : async (req, user) => (await Access.http(cloud, req, user, ctx)) ?? (await Push.http(cloud, req, user)) ?? (await Remind.http(cloud, req, user)) ?? (await Pages.http(req, user)) ?? (await Senses.http(req, user)) ?? (await Hands.http(req, user)) ?? (await Admin.http(cloud, req, user, ctx)),
       start   : (worker, _mine, chats) => {
         ctx.chats = chats;
         usage.start(chats);

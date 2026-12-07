@@ -1,0 +1,60 @@
+# Elumem: the daily backup to outside the VM (see backup.sh)
+# =========================================================
+# One run, as the service's own user, low on everything so it never
+# gets in the way of the other services on the machine: idle I/O, the
+# lowest CPU share, a memory cap. Reads /var/lib/elumem, writes only its
+# backup/ folder and restic's cache; the bucket's keys and the
+# repository's password come from /etc/elumem-backup.env (root, 600:
+# systemd reads it before dropping to `elumem`).
+
+[Unit]
+Description=Elumem: backup para fora da VM
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=elumem
+Group=elumem
+EnvironmentFile=/etc/elumem.env
+EnvironmentFile=/etc/elumem-backup.env
+Environment=UNII_DIR=/var/lib/elumem
+Environment=RESTIC_CACHE_DIR=/var/cache/elumem-backup
+Environment=HOME=/var/cache/elumem-backup
+# restic is Go: collect often, one thread
+Environment=GOGC=40
+Environment=GOMAXPROCS=1
+ExecStart=/opt/elumem/backup.sh
+WorkingDirectory=/var/lib/elumem
+CacheDirectory=elumem-backup
+CacheDirectoryMode=0700
+TimeoutStartSec=2h
+
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=10
+MemoryHigh=300M
+MemoryMax=400M
+TasksMax=64
+
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/elumem
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native

@@ -1,0 +1,16 @@
+# Elumem: when the backup runs
+# ============================
+# Every day at 05:30 in Brasília (08:30 UTC), after the night's
+# reflections (3h to 5h) have written what they had to. A day missed
+# with the machine off is made up at the next start.
+
+[Unit]
+Description=Elumem: backup diário para fora da VM
+
+[Timer]
+OnCalendar=*-*-* 08:30:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

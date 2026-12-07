@@ -31,6 +31,7 @@ delete process.env.OPENAI_API_KEY;
 const { Cloud } = await import("./Cloud.ts");
 const { Access } = await import("./Access.ts");
 const { Admin } = await import("./Admin.ts");
+const { Brief } = await import("./Brief.ts");
 const { Usage, brt_day, brt_month } = await import("./Usage.ts");
 const { Price } = await import("./Price.ts");
 const { Provider } = await import("./Provider.ts");
@@ -422,6 +423,13 @@ test("overview, users, a user's detail and the CSV", async () => {
   expect(o.provider).toMatchObject({ mode: "anthropic", pin: true });
   expect(o.provider.keys.anthropic.set).toBe(true);
   expect(o.fx_brl).toBeNull();
+  // the backup to outside the machine: none yet, then as its script left it
+  expect(o.backup).toBeNull();
+  fs.mkdirSync(config.DIR + "/backup", { recursive: true });
+  fs.writeFileSync(config.DIR + "/backup/last.json", '{"at":1796621181000,"ok":false,"step":"envio"}\n');
+  expect((await json(await call(TOKEN, "GET", "/api/admin/overview"))).backup).toEqual({ at: 1796621181000, ok: false, step: "envio" });
+  fs.writeFileSync(config.DIR + "/backup/last.json", "{half");
+  expect((await json(await call(TOKEN, "GET", "/api/admin/overview"))).backup).toBeNull();
   expect((await json(await call(TOKEN, "GET", "/api/admin/overview"))).series.length).toBe(30);
   expect((await json(await call(TOKEN, "GET", "/api/admin/overview?days=900"))).series.length).toBe(90);
   // the list
@@ -454,6 +462,40 @@ test("overview, users, a user's detail and the CSV", async () => {
   expect(lines[0].startsWith("id,at,day,user,login,")).toBe(true);
   expect(lines.filter((l) => l.includes(",gil,")).length).toBe(2);
   expect((await call(TOKEN, "GET", "/api/admin/usage.csv?month=2026-13")).status).toBe(400);
+});
+
+test("a user's brief: written by the admin alone, whole, capped, shown to the model under its head", async () => {
+  const ana = made("ana-brief");
+  const hers = session(ana);
+  const path = "/api/admin/users/" + ana + "/brief";
+  expect((await json(await call(TOKEN, "GET", "/api/admin/users/" + ana))).brief).toBe("");
+  expect(Brief.show("")).toBe("");
+  // only the admin, only a text
+  expect((await call(hers, "POST", path, { text: "sou admin" })).status).toBe(403);
+  expect((await call(null, "POST", path, { text: "x" })).status).toBe(401);
+  expect((await call(TOKEN, "POST", path, {})).status).toBe(400);
+  expect((await call(TOKEN, "POST", "/api/admin/users/999999/brief", { text: "x" })).status).toBe(404);
+  expect(Brief.load(Brief.dir(ana))).toBe("");
+  // written whole, its ends trimmed, its line ends one kind
+  expect(await json(await call(TOKEN, "POST", path, { text: "  Dona da rede Croc.\r\nQuatro lojas.\n\n" }))).toEqual({ brief: "Dona da rede Croc.\nQuatro lojas." });
+  expect(fs.readFileSync(config.DIR + "/users/" + ana + "/brief.txt", "utf8")).toBe("Dona da rede Croc.\nQuatro lojas.");
+  const got = await json(await call(TOKEN, "GET", "/api/admin/users/" + ana));
+  expect(got.brief).toBe("Dona da rede Croc.\nQuatro lojas.");
+  expect(got.brief_max).toBe(6000);
+  expect(Brief.show(got.brief)).toMatch(/^From the admin who runs this Elumem, about this user \([^)]+\):\n\nDona da rede Croc\.\nQuatro lojas\.$/);
+  expect(logged()).toContain("paulo: escreveu o que o Elumem sabe de ana-brief pelo admin (32 bytes)");
+  // over its bytes (not its characters): refused, the one there kept
+  const big = await call(TOKEN, "POST", path, { text: "ç".repeat(3001) });
+  expect(big.status).toBe(400);
+  expect((await json(big)).error).toContain("6002");
+  expect(Brief.load(Brief.dir(ana))).toBe("Dona da rede Croc.\nQuatro lojas.");
+  expect((await call(TOKEN, "POST", path, { text: "ç".repeat(3000) })).status).toBe(200);
+  // another user's is their own
+  expect((await json(await call(TOKEN, "GET", "/api/admin/users/" + ADMIN))).brief).toBe("");
+  // empty: it goes
+  expect(await json(await call(TOKEN, "POST", path, { text: "  \n" }))).toEqual({ brief: "" });
+  expect(fs.existsSync(config.DIR + "/users/" + ana + "/brief.txt")).toBe(false);
+  expect(logged()).toContain("paulo: apagou o que o Elumem sabe de ana-brief pelo admin");
 });
 
 test("provider test and credit go through Provider", async () => {

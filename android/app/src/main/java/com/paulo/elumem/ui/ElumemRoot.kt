@@ -51,6 +51,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -61,10 +62,13 @@ import com.paulo.elumem.capture.RecIssue
 import com.paulo.elumem.capture.RecStatus
 import com.paulo.elumem.capture.Recorder
 import com.paulo.elumem.chat.Chat
+import com.paulo.elumem.chat.ChatItem
 import com.paulo.elumem.data.Api
 import com.paulo.elumem.data.AppInfo
 import com.paulo.elumem.data.AppState
 import com.paulo.elumem.data.Outbox
+import com.paulo.elumem.data.Page
+import com.paulo.elumem.data.PageDoc
 import com.paulo.elumem.data.Session
 import com.paulo.elumem.data.VoiceProgress
 import com.paulo.elumem.push.Reminders
@@ -73,10 +77,17 @@ import com.paulo.elumem.ui.screens.ConversationScreen
 import com.paulo.elumem.ui.screens.LocalImageModel
 import com.paulo.elumem.ui.screens.MemoryActions
 import com.paulo.elumem.ui.screens.MemoryScreen
+import com.paulo.elumem.ui.screens.PageActions
+import com.paulo.elumem.ui.screens.PageScreen
+import com.paulo.elumem.ui.screens.PageState
+import com.paulo.elumem.ui.screens.PagesActions
+import com.paulo.elumem.ui.screens.PagesScreen
 import com.paulo.elumem.ui.screens.RecordingActions
 import com.paulo.elumem.ui.screens.RecordingScreen
 import com.paulo.elumem.ui.screens.RemindersActions
 import com.paulo.elumem.ui.screens.RemindersScreen
+import com.paulo.elumem.hands.Hands
+import com.paulo.elumem.senses.Senses
 import com.paulo.elumem.ui.screens.SettingsActions
 import com.paulo.elumem.ui.screens.SettingsSheet
 import com.paulo.elumem.ui.screens.SignInScreen
@@ -94,6 +105,9 @@ import kotlinx.serialization.Serializable
 @Serializable object RecordingRoute
 @Serializable object MemoryRoute
 @Serializable object RemindersRoute
+@Serializable object PagesRoute
+/** A page Elumem wrote, by its name; [title] is for the bar while it is fetched. */
+@Serializable data class PageRoute(val name: String, val title: String)
 
 /** The whole app: Entrar while signed out, then the conversation and its two companions. */
 @Composable
@@ -161,11 +175,11 @@ private fun SignedIn(openChat: Flow<Unit>) {
             ) {
                 composable<ChatRoute>(
                     exitTransition = {
-                        val pushed = targetState.destination.hasRoute<MemoryRoute>() || targetState.destination.hasRoute<RemindersRoute>()
+                        val pushed = targetState.destination.let { it.hasRoute<MemoryRoute>() || it.hasRoute<RemindersRoute>() || it.hasRoute<PagesRoute>() || it.hasRoute<PageRoute>() }
                         if (!reduced && pushed) NavMotion.recede() else NavMotion.fadeAway()
                     },
                     popEnterTransition = {
-                        val popped = initialState.destination.hasRoute<MemoryRoute>() || initialState.destination.hasRoute<RemindersRoute>()
+                        val popped = initialState.destination.let { it.hasRoute<MemoryRoute>() || it.hasRoute<RemindersRoute>() || it.hasRoute<PagesRoute>() || it.hasRoute<PageRoute>() }
                         if (!reduced && popped) NavMotion.comeBack() else NavMotion.fadeInto()
                     },
                 ) {
@@ -191,6 +205,18 @@ private fun SignedIn(openChat: Flow<Unit>) {
                     popExitTransition = { if (reduced) NavMotion.fadeAway() else NavMotion.popOut() },
                 ) {
                     CompositionLocalProvider(LocalDestinationScope provides this) { RemindersRoute(nav) }
+                }
+                composable<PagesRoute>(
+                    enterTransition = { if (reduced) NavMotion.fadeInto() else NavMotion.pushIn() },
+                    popExitTransition = { if (reduced) NavMotion.fadeAway() else NavMotion.popOut() },
+                ) {
+                    CompositionLocalProvider(LocalDestinationScope provides this) { PagesRoute(nav) }
+                }
+                composable<PageRoute>(
+                    enterTransition = { if (reduced) NavMotion.fadeInto() else NavMotion.pushIn() },
+                    popExitTransition = { if (reduced) NavMotion.fadeAway() else NavMotion.popOut() },
+                ) { entry ->
+                    CompositionLocalProvider(LocalDestinationScope provides this) { PageRoute(nav, entry.toRoute<PageRoute>()) }
                 }
             }
         }
@@ -243,9 +269,22 @@ private fun ConversationRoute(nav: NavHostController) {
     val micDenied = stringResource(R.string.mic_denied)
     val server by produceState("") { value = Session.server(ctx) }
     val reminders by Reminders.list(ctx).collectAsStateWithLifecycle()
+    val senses by Senses.choice(ctx).collectAsStateWithLifecycle()
+    val sensesDenied = stringResource(R.string.senses_denied)
 
-    // a turn ended (or the chat just opened): it may have made, moved or cancelled a reminder
-    LaunchedEffect(ui.busy) { if (!ui.busy) Reminders.kick(ctx) }
+    // a turn ended (or the chat just opened): it may have made, moved or cancelled a reminder, or asked this
+    // phone to do something
+    LaunchedEffect(ui.busy) { if (!ui.busy) { Reminders.kick(ctx); Hands.kick(ctx) } }
+    // Elumem is asking right now (its tool waits a few seconds for this phone's answer, so it can say "done" and
+    // mean it): look at once, and again, since the call shows here a moment before the server has the ask
+    val asking = ui.items.count { it is ChatItem.Tool && it.detail == null && (it.call?.name == "event" || it.call?.name == "alarm") }
+    LaunchedEffect(asking) { if (asking > 0) repeat(4) { Hands.kick(ctx); delay(1200) } }
+    // an event came and the calendar isn't allowed yet: Android asks, here where the person just asked for it
+    val handsWants by Hands.wants.collectAsStateWithLifecycle()
+    val handsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
+        scope.launch { Hands.answered(ctx, got.isNotEmpty() && got.values.all { it }) }
+    }
+    LaunchedEffect(handsWants) { if (handsWants) handsLauncher.launch(Hands.PERMISSIONS) }
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             notifOn = notificationsGranted(ctx)
@@ -273,6 +312,18 @@ private fun ConversationRoute(nav: NavHostController) {
             if (permanentlyDenied) openNotificationSettings(ctx) else notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else openNotificationSettings(ctx)
     }
+    // what the phone tells by itself: a switch turned on asks Android first, and stays off if that says no
+    fun sensesRefused(permission: String) {
+        toast = sensesDenied
+        val activity = ctx as? Activity
+        if (activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)) openAppSettings(ctx)
+    }
+    val placeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) scope.launch { Senses.setPlace(ctx, true) } else sensesRefused(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
+    val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) scope.launch { Senses.setCalendar(ctx, true) } else sensesRefused(Manifest.permission.READ_CALENDAR)
+    }
     val record = rememberRecordStarter(nav) {
         toast = micDenied
         val activity = ctx as? Activity
@@ -286,6 +337,7 @@ private fun ConversationRoute(nav: NavHostController) {
             override fun retry(id: String) = repo.retry(id)
             override fun remove(id: String) = repo.remove(id)
             override fun openAgent(name: String?) = repo.openAgent(name)
+            override fun openPage(name: String, title: String) { nav.navigate(PageRoute(name, title)) { launchSingleTop = true } }
             override fun send(text: String, images: List<Uri>) { repo.send(text, images); sent = true }
             override fun stop() { repo.stopWork() }
             override fun memory() { nav.navigate(MemoryRoute) { launchSingleTop = true } }
@@ -310,10 +362,22 @@ private fun ConversationRoute(nav: NavHostController) {
         object : SettingsActions {
             override fun notifications() { if (notifOn) openNotificationSettings(ctx) else askNotifications() }
             override fun reminders() { settings = false; nav.navigate(RemindersRoute) { launchSingleTop = true } }
+            override fun pages() { settings = false; nav.navigate(PagesRoute) { launchSingleTop = true } }
+            override fun place() = when {
+                senses.place -> { scope.launch { Senses.setPlace(ctx, false) }; Unit }
+                Senses.granted(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) -> { scope.launch { Senses.setPlace(ctx, true) }; Unit }
+                else -> placeLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            override fun calendar() = when {
+                senses.calendar -> { scope.launch { Senses.setCalendar(ctx, false) }; Unit }
+                Senses.granted(ctx, Manifest.permission.READ_CALENDAR) -> { scope.launch { Senses.setCalendar(ctx, true) }; Unit }
+                else -> calendarLauncher.launch(Manifest.permission.READ_CALENDAR)
+            }
             override fun signOut() { settings = false; scope.launch { Session.signOut(ctx) } }
             override fun dismiss() { settings = false }
         },
         reminders = reminders?.reminders?.size,
+        senses = senses,
     )
 }
 
@@ -330,6 +394,55 @@ private fun RemindersRoute(nav: NavHostController) {
         object : RemindersActions {
             override fun back() { nav.popBackStack() }
             override fun cancel(id: Long) { scope.launch { offline = !Reminders.cancel(ctx, id) } }
+        },
+    )
+}
+
+/** Páginas: what Elumem wrote for the user, fetched as the screen opens. */
+@Composable
+private fun PagesRoute(nav: NavHostController) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pages by remember { mutableStateOf<List<Page>?>(null) }
+    var offline by remember { mutableStateOf(false) }
+    suspend fun load() {
+        val got = Api.pages(ctx)
+        offline = got == null
+        if (got != null) pages = got
+    }
+    LaunchedEffect(Unit) { load() }
+    PagesScreen(
+        pages, offline,
+        object : PagesActions {
+            override fun back() { nav.popBackStack() }
+            override fun open(page: Page) { nav.navigate(PageRoute(page.name, page.title)) { launchSingleTop = true } }
+            override fun delete(name: String) { scope.launch { Api.pageDelete(ctx, name); load() } }
+        },
+    )
+}
+
+/**
+ * One page: its document fetched by the app (with the session), then handed as text to the viewer, which is shut
+ * in (PageSandbox) and never sees the session.
+ */
+@Composable
+private fun PageRoute(nav: NavHostController, route: PageRoute) {
+    val ctx = LocalContext.current
+    var state by remember { mutableStateOf<PageState>(PageState.Loading) }
+    var tries by remember { mutableStateOf(0) }
+    LaunchedEffect(route.name, tries) {
+        state = PageState.Loading
+        state = when (val doc = Api.page(ctx, route.name)) {
+            is PageDoc.Ok -> PageState.Ready(doc.html)
+            PageDoc.Gone -> PageState.Gone
+            PageDoc.Offline -> PageState.Offline
+        }
+    }
+    PageScreen(
+        route.title, state,
+        object : PageActions {
+            override fun back() { nav.popBackStack() }
+            override fun retry() { tries++ }
         },
     )
 }

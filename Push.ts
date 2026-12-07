@@ -40,8 +40,10 @@ import { Settings } from "./Settings.ts";
 
 export type PushResult = { token: string; ok: boolean; status: number; error?: string };
 
-// what a push is: a turn's last message, or a reminder come due
-export type PushType = "reply" | "reminder";
+// what a push is: a turn's last message, a reminder come due, or a word
+// to the app that something waits for it to do (Hands.ts): that one shows
+// nothing, and an app that doesn't know it drops it (no body)
+export type PushType = "reply" | "reminder" | "hands";
 
 // a service account's fields the sender uses
 type Account = { project_id: string; private_key_id: string; private_key: string; client_email: string; token_uri: string };
@@ -271,6 +273,9 @@ end;
   // data and made its tag, so one pushed again replaces itself
   export function message(token: string, title: string, body: string, style: "notification" | "data", type: PushType = "reply", more: Record<string, string> = {}): object {
     const at = String(Date.now());
+    if (type === "hands") {
+      return { message: { token, data: { type, at }, android: { priority: "HIGH", ttl: "3600s", collapse_key: "elumem-hands" } } };
+    }
     const data = { type, title, body, at, ...more };
     const android: any = type === "reply" ? { priority: "HIGH", ttl: "86400s", collapse_key: "elumem" } : { priority: "HIGH", ttl: "86400s" };
     if (style === "data") {

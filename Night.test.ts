@@ -211,7 +211,7 @@ test("Tools: the night's reflection sees the view and the turn's context, keeps 
   // its tools: the view's, the profile, the notes, a follow-up, the list
   const names = (who: string) => Tools.list(tools, who).map((s) => s.name);
   expect(names(agent.name)).toEqual(["zoom", "date", "profile", "self", "remind", "reminders"]);
-  expect(names("main")).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind"]);
+  expect(names("main")).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm"]);
   const signal = new AbortController().signal;
   expect(await Tools.call(tools, agent.name, "self", { section: "pensamentos", text: "Perguntar da entrevista (msg 12)." }, signal, "1")).toMatchObject({ fail: false });
   expect(Profile.load(dir, "self")).toEqual({ pensamentos: "Perguntar da entrevista (msg 12)." });

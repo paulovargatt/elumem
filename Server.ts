@@ -47,7 +47,10 @@ import { JOBS, Memory, PICS, type Given, type Msg as Log, type Share } from "./M
 import { OpenAI, TRANSCRIBER } from "./OpenAI.ts";
 import { Pick } from "./Pick.ts";
 import { Price } from "./Price.ts";
+import { Brief } from "./Brief.ts";
 import { Profile } from "./Profile.ts";
+import { Senses } from "./Senses.ts";
+import { Hands } from "./Hands.ts";
 import { IGNORED, Remind, type Firing, type Reminder } from "./Remind.ts";
 import { Skills } from "./Skills.ts";
 import { MASTER, SEARCHES, Tools, type Agent, type Live, type Moved as Kit } from "./Tools.ts";
@@ -434,14 +437,18 @@ export namespace Chat {
 
   // what a turn's message starts with, past the view (so a change of it
   // rewrites no call's cached prefix): the time where the user is, which
-  // the model has no other way to know, their profile and Elumem's own
-  // notes (Profile.ts)
+  // the model has no other way to know, their profile, what the admin
+  // tells of them (Brief.ts), what their phone tells (Senses.ts), how
+  // what was asked of the phone went (Hands.ts) and
+  // Elumem's own notes (Profile.ts)
   export function context(chat: Chat): { text: string; mark: boolean } {
     const user = chat.acct.user;
     const tz = Remind.zone(Chat.cloud, user);
     const profile = Profile.show(Profile.load(chat.mem.dir), Chat.name(user));
     const notes = Profile.notes(Profile.load(chat.mem.dir, "self"));
-    return { text: "Now: " + Clock.now(Date.now(), tz) + " (" + tz + ")\n\n" + profile + "\n\n" + notes + "\n\n", mark: false };
+    const now = Date.now();
+    const more = [Brief.show(Brief.load(chat.mem.dir)), Senses.show(Senses.load(chat.mem.dir), now, tz), Hands.show(Hands.load(chat.mem.dir), now, tz)].filter((text) => text !== "").map((text) => text + "\n\n").join("");
+    return { text: "Now: " + Clock.now(now, tz) + " (" + tz + ")\n\n" + profile + "\n\n" + more + notes + "\n\n", mark: false };
   }
 
   // when the user last wrote (ms; 0: not in the chat's last LOOK messages)

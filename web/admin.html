@@ -918,10 +918,14 @@ RENDER.visao = async (t) => {
   const test = S.tests[p.mode];
   const src = { painel: "chave do painel", env: "chave do ambiente", none: "sem chave" }[key.source] || "sem chave";
   const status = `<a class="pill ${!key.set ? "bad" : test && !test.ok ? "warn" : ""}" href="#provedor"><span class="dot"></span>${p.mode === "openrouter" ? "OpenRouter" : "Anthropic direto"}<small>· ${src}${test ? " · teste " + (test.ok ? "ok" : "falhou") + " " + esc(ago(test.at)) : ""}</small></a>`;
+  // the backup to outside the machine (deploy/vm/backup.sh): late after a day and a half without one
+  const bk = o.backup;
+  const late = bk && Date.now() - bk.at > 36 * 36e5;
+  const backup = `<span class="pill ${!bk ? "warn" : !bk.ok || late ? "bad" : ""}" title="Cópia diária para fora da VM (deploy/README.md, seção Backups)"><span class="dot"></span>Backup<small>· ${!bk ? "nunca feito" : !bk.ok ? "falhou " + esc(ago(bk.at)) + " (" + esc(bk.step) + ")" : (late ? "atrasado, " : "") + esc(ago(bk.at))}</small></span>`;
   const kpi = (label, value, sub, sp, aria) => `<div class="card kpi"><div class="kpi-l">${label}</div><div class="kpi-v">${value}</div><div class="kpi-s">${sub}</div>${sp ? spark(sp, aria) : ""}</div>`;
   const real = m.provider_micros > 0 ? `OpenRouter cobrou <b>${esc(money(m.provider_micros))}</b>` : brl(m.micros) ? `≈ <b>${esc(brl(m.micros))}</b>` : "estimado, preço de tabela";
   const monthname = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" }).format(new Date((o.month || "2026-01") + "-15T12:00:00Z"));
-  view().innerHTML = head("Visão geral", `Como o Elumem está sendo usado em ${esc(monthname)}.`, status + `<a class="btn sm" href="/api/admin/usage.csv?month=${esc(o.month)}" download>${ic("down")}Exportar CSV</a>`) + `
+  view().innerHTML = head("Visão geral", `Como o Elumem está sendo usado em ${esc(monthname)}.`, status + backup + `<a class="btn sm" href="/api/admin/usage.csv?month=${esc(o.month)}" download>${ic("down")}Exportar CSV</a>`) + `
     <div class="kpis">
       ${kpi("Custo do mês", esc(money(m.micros)), real, col("micros"), "Custo diário dos últimos " + ser.length + " dias")}
       ${kpi("Hoje", esc(money(d.micros)), `${esc(F.int.format(d.requests))} requisições${brl(d.micros) ? " · ≈ " + esc(brl(d.micros)) : ""}`, col("micros", 14), "Custo diário, últimos 14 dias")}
@@ -1100,6 +1104,12 @@ function user_view(x) {
         <form data-form="profile" class="stack">
           <label class="field"><span>Nome de exibição</span><input class="in" name="name" value="${esc(u.name)}" placeholder="${esc(u.login)}" maxlength="80"></label>
           <label class="field"><span>Nota</span><textarea class="in" name="note" maxlength="500" placeholder="Só você vê esta nota.">${esc(u.note)}</textarea></label>
+          <div class="row end" style="margin:0"><button class="btn primary sm">Salvar</button></div>
+        </form></section>
+      <section class="card"><h3>O que o Elumem sabe pelo admin</h3>
+        <form data-form="brief" class="stack">
+          <label class="field"><span class="sr">Texto para o Elumem</span><textarea class="in" name="text" rows="8" maxlength="${x.brief_max || 6000}" placeholder="Ex.: É dono da rede Croc, com 4 lojas. Usa o Elumem para acompanhar as lojas e a equipe.">${esc(x.brief || "")}</textarea></label>
+          <div class="lead" style="margin:0">O Elumem lê este texto no começo de cada mensagem dessa pessoa, junto com o perfil. A pessoa não vê o texto, mas o Elumem usa o que está nele ao responder. Curto é melhor: ele vai junto em toda mensagem.</div>
           <div class="row end" style="margin:0"><button class="btn primary sm">Salvar</button></div>
         </form></section>
       <section class="card danger-zone"><h3>Apagar usuário</h3>
@@ -1577,6 +1587,7 @@ const FORM = {
     await user_post("", { limit_micros: micros }, "Limite salvo.");
   },
   profile: async (f) => { await user_post("", { name: f.name.value.trim(), note: f.note.value.trim() }, "Salvo."); },
+  brief: async (f) => { await user_post("/brief", { text: f.text.value }, f.text.value.trim() === "" ? "Texto apagado." : "Salvo. Vale a partir da próxima mensagem."); },
   "new-user": async (f) => {
     const lim = f.lim.value;
     const body = { login: f.login.value.trim().toLowerCase(), name: f.name.value.trim(), admin: f.admin.checked, limit_micros: lim === "default" ? null : lim === "unl" ? -1 : +lim * 1e6, note: f.note.value.trim() };
@@ -1838,6 +1849,7 @@ async function mock(path, body) {
   if (p === "/api/admin/users") return { user: { ...MDB.users[1], id: "9", login: body.login, name: body.name }, code: { code: "R4TW-8NJ2", expires: Date.now() + 7 * 864e5 } };
   if (m && m[2] === "/code") return { code: "K7QM-4XP9", expires: Date.now() + 7 * 864e5 };
   if (m && m[2] === "/revoke") return { revoked: 1 };
+  if (m && m[2] === "/brief") { MDB.briefs[m[1]] = String(body?.text || "").trim(); return { brief: MDB.briefs[m[1]] }; }
   if (m && m[2]) return { ok: true };
   if (m && body) { Object.assign(MDB.users.find((u) => u.id === m[1]), body); }
   if (m) return MDB.detail(m[1]);
@@ -1892,12 +1904,13 @@ function mock_db() {
       fcm: { service_account: { set: true, source: "painel", hint: "firebase-adminsdk-x1@elumem-app.iam.gserviceaccount.com", client_email: "firebase-adminsdk-x1@elumem-app.iam.gserviceaccount.com", key_id: "…3e9a" }, google_services: JSON.stringify({ project_info: { project_id: "elumem-app" }, client: [{ client_info: { android_client_info: { package_name: "com.paulo.elumem" } } }] }), package: "com.paulo.elumem", style: "notification" },
     },
     overview: (n) => ({
-      month: mstart.slice(0, 7), totals: { today: T(days.slice(-1)), week: T(days.slice(-7)), month: tot }, series: days.slice(-n), fx_brl: 5.42, cache_ratio: 0.83,
+      month: mstart.slice(0, 7), totals: { today: T(days.slice(-1)), week: T(days.slice(-7)), month: tot }, series: days.slice(-n), fx_brl: 5.42, cache_ratio: 0.83, backup: { at: now - 7 * 36e5, ok: true, step: "feito" },
       by_kind: [["chat", 0.71], ["compactor", 0.17], ["agent", 0.08], ["voice", 0.03], ["import", 0.01]].map(([kind, f]) => ({ kind, ...T([]), micros: Math.round(tot.micros * f) })),
       by_model: [["anthropic", "claude-sonnet-5-5", 0.74, 6200], ["anthropic", "claude-haiku-5-5", 0.05, 1900], ["anthropic", "claude-opus-5-5", 0.2, 11800], ["openrouter", "openai/gpt-transcribe", 0.01, 2300]].map(([via, model, f, avg_ms]) => ({ via, model, avg_ms, ...T([]), micros: Math.round(tot.micros * f), requests: Math.round(tot.requests * f), input: Math.round(tot.input * f), cache_read: Math.round(tot.cache_read * f), output: Math.round(tot.output * f), provider_micros: via === "openrouter" ? Math.round(tot.micros * f * 1.05) : 0 })),
       top_users: users.filter((x) => x.month_micros).sort((a, b) => b.month_micros - a.month_micros).slice(0, 5).map((x) => ({ id: x.id, name: x.name, micros: x.month_micros })),
       provider: { mode: MDB.settings.mode, pin: true, voice: "openrouter:openai/gpt-transcribe", keys: MDB.settings.keys },
     }),
+    briefs: {},
     detail: (id) => {
       const x = users.find((y) => y.id === id), f = x.month_micros / (tot.micros || 1);
       const sc = (t) => Object.fromEntries(Object.entries(t).map(([k, v]) => [k, Math.round(v * f)]));
@@ -1908,6 +1921,8 @@ function mock_db() {
         series: days.slice(-30).map((d) => ({ ...d, micros: Math.round(d.micros * f) })),
         sessions: x.sessions ? [{ sid: "a3f9c2d1e0b4f7a8", device: "Pixel 9 · Android 16", created: now - 20 * DAY, last_seen: x.last_seen, fcm: x.fcm_tokens }, ...(x.sessions > 1 ? [{ sid: "9e1d4c7b2a6f0e3d", device: "Painel admin (Win32)", created: now - 2 * DAY, last_seen: now - 5 * M, fcm: 0 }] : [])] : [],
         code: x.code_expires ? { expires: x.code_expires } : null,
+        brief: MDB.briefs[id] ?? "",
+        brief_max: 6000,
       };
     },
   };

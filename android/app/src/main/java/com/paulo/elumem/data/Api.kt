@@ -144,6 +144,49 @@ object Api {
     suspend fun reminderCancel(ctx: Context, id: Long): Boolean =
         postOk(ctx, "api/reminders/cancel", buildJsonObject { put("id", id) }.toString())
 
+    /** GET /api/pages: the pages Elumem wrote, the newest first; null when the server can't be reached or refuses. */
+    suspend fun pages(ctx: Context): List<Page>? = runCatching {
+        call(ctx, Request.Builder().url(url(ctx, "api/pages")).build()).use {
+            if (!it.isSuccessful) return null
+            json.decodeFromString(PageList.serializer(), it.body.string()).pages
+        }
+    }.getOrNull()
+
+    /**
+     * GET /api/pages/<name>: a page's HTML, as text for the app's shut-in viewer (PageScreen). The session goes
+     * with this request only: the viewer itself never talks to the server.
+     */
+    suspend fun page(ctx: Context, name: String): PageDoc = runCatching {
+        val u = url(ctx, "api/pages").newBuilder().addPathSegment(name).build()
+        call(ctx, Request.Builder().url(u).build()).use {
+            when {
+                it.isSuccessful -> PageDoc.Ok(it.body.string())
+                it.code == 404 -> PageDoc.Gone
+                else -> PageDoc.Offline
+            }
+        }
+    }.getOrDefault(PageDoc.Offline)
+
+    suspend fun pageDelete(ctx: Context, name: String): Boolean =
+        postOk(ctx, "api/pages/delete", buildJsonObject { put("name", name) }.toString())
+
+    /** POST /api/senses: what the phone tells by itself (the city, the calendar's next days), or to forget them. */
+    suspend fun senses(ctx: Context, body: String): Boolean = postOk(ctx, "api/senses", body)
+
+    /** GET /api/hands: what Elumem asked this phone to do and nobody did yet; null when the server can't be reached or refuses. */
+    suspend fun hands(ctx: Context): List<PhoneAsk>? = runCatching {
+        call(ctx, Request.Builder().url(url(ctx, "api/hands")).build()).use {
+            if (!it.isSuccessful) return null
+            json.decodeFromString(PhoneAsks.serializer(), it.body.string()).hands
+        }
+    }.getOrNull()
+
+    /** How an ask went. True once the server has answered, whatever it said; false when it wasn't reached ([BUSY] too). */
+    suspend fun handDone(ctx: Context, id: Long, ok: Boolean, note: String): Boolean {
+        val status = postStatus(ctx, "api/hands/done", buildJsonObject { put("id", id); put("ok", ok); put("note", note) }.toString())
+        return status != null && status < 500 && status !in BUSY
+    }
+
     /**
      * The server's "voice" act: the recording in, its transcription out ("" if nothing was heard).
      * Pass a stable [id] when retrying: the server answers a repeated id from its record, without transcribing again.

@@ -4,8 +4,10 @@
 // as its hooks' `skills`, the master's only: no subagent keeps the
 // profile or schedules): it keeps its user's profile and its own notes
 // (Profile.ts), schedules reminders (Remind.ts), the user's or its own,
-// and finds a message of the chat by its words or its day (Recall.ts;
-// only with the chat's memory at hand). The night's reflection (Night.ts)
+// finds a message of the chat by its words or its day (Recall.ts; only
+// with the chat's memory at hand), and writes pages the user opens in the
+// app (Pages.ts), and asks their phone to put an event in their calendar
+// or set an alarm (Hands.ts). The night's reflection (Night.ts)
 // gets some of them (NIGHT): it cancels nothing, and what it schedules is
 // always its own. prompt.txt
 // says when to use each; a tool's own text says how. What a tool answers
@@ -14,9 +16,12 @@
 
 import type { Database } from "bun:sqlite";
 import type { Out } from "./Agent.ts";
+import { Hands } from "./Hands.ts";
 import { STR, INT, spec } from "./Machine.ts";
 import type { Memory } from "./Memory.ts";
+import { Pages } from "./Pages.ts";
 import { Profile } from "./Profile.ts";
+import { Push } from "./Push.ts";
 import { Recall } from "./Recall.ts";
 import { EVERY, MODES, Remind } from "./Remind.ts";
 import { Settings } from "./Settings.ts";
@@ -33,6 +38,10 @@ const LIST    = "The user's reminders pending, the soonest first, each with its 
 const CANCEL  = "Cancel a pending reminder, by its id (reminders lists them). To change one, cancel it and schedule it anew.";
 const RECALL  = "Search the whole chat for messages by their words, however old. `query`: a few distinctive words (a name, a place, a thing), all of which a message must hold; case and accents don't matter, a word of 4 letters or more also finds its longer forms (padaria: padarias), and \"quoted words\" must come together. Answers the best matches as `id · date · kind: excerpt`, but for the message you are answering; zoom(id, 1) gives one whole. `from` and `to` (the user's days, YYYY-MM-DD) narrow it. Nothing found: try other words for the same thing.";
 const DAY     = "What was said on a day (the user's local date, YYYY-MM-DD): its messages' ids and the start of each of the user's. For \"what did I do last Tuesday\", or this day a year ago.";
+const PAGE    = "Write a page the user opens in the app, full screen on their phone: for what is better seen than read as chat text (a long subject summed up and laid out, a comparison, a plan with boxes to tick, a timeline, a small calculator or chart). `name`: its handle, lowercase letters, digits and hyphens (resumo-viagem); writing a name again replaces that page. `title`: what they read in their list of pages, in their language. `html`: one whole HTML document, made for a narrow phone screen, with its CSS and JavaScript inline, and lean (you write every byte of it: 100 KB at most, most pages a tenth of that). It runs shut in: nothing loads from the network (no external script, font, image or request; images only as inline SVG or data: URIs) and nothing it stores is kept. Empty `html` removes the page.";
+const PAGES   = "The pages you wrote, the newest first: name, date, size, title. With `name`, that page's whole HTML instead, to revise it.";
+const EVENT   = "Put an event in the user's own calendar, on their phone: their app does it (the first time, Android asks them to allow it). `title`: as they will read it there. `start`: their local time as YYYY-MM-DDTHH:MM, worked out from Now, or YYYY-MM-DD for an all-day event. `end`: the same form as `start` (none: an hour; all day: the last day, none for one day). `where` and `notes`: optional. It answers how it went if the phone says so within seconds, else that it waits. Only what they asked to have in their calendar, or agreed to.";
+const ALARM   = "Set an alarm in the user's phone clock: it rings there like any alarm of theirs, by sound, with the app closed. `time`: HH:MM on their clock, the next time it comes. `label`: a few words shown as it rings. `days`: the weekdays it repeats on (none: it rings once). Their app sets it when it is open in front of them. For waking up, or what must be heard at an hour; what is only to be read at a time is remind's.";
 const DATE    = { type: "string", description: "YYYY-MM-DD" };
 
 const SPECS = [
@@ -41,6 +50,10 @@ const SPECS = [
   spec("remind", REMIND, { when: STR, text: STR, every: { type: "string", enum: EVERY.filter((e) => e !== "") }, mode: { type: "string", enum: MODES }, own: { type: "boolean" } }, ["when", "text"]),
   spec("reminders", LIST, {}, []),
   spec("unremind", CANCEL, { id: INT }, ["id"]),
+  spec("page", PAGE, { name: STR, title: STR, html: STR }, ["name", "title", "html"]),
+  spec("pages", PAGES, { name: STR }, []),
+  spec("event", EVENT, { title: STR, start: STR, end: STR, where: STR, notes: STR }, ["title", "start"]),
+  spec("alarm", ALARM, { time: STR, label: STR, days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } } }, ["time"]),
 ];
 
 // those that read the chat itself, for a chat whose memory is at hand
@@ -101,6 +114,27 @@ export namespace Skills {
       case "unremind": {
         const id = Number(args.id);
         return Remind.cancel(cloud, user, id) ? { text: "Cancelled #" + id + ".", fail: false } : { text: "No reminder #" + args.id + " pending.", fail: true };
+      }
+      case "page": {
+        return Pages.set(dir + "/pages", args.name, args.title, args.html);
+      }
+      case "pages": {
+        if (args.name === undefined || args.name === "") {
+          return { text: Pages.show(dir + "/pages"), fail: false };
+        }
+        const html = Pages.read(dir + "/pages", String(args.name));
+        return html === null ? { text: "No page " + args.name + ".", fail: true } : { text: html, fail: false };
+      }
+      case "event":
+      case "alarm": {
+        const tz = Remind.zone(cloud, user);
+        const made = name === "event" ? Hands.event(dir, args, tz) : Hands.alarm(dir, args, tz);
+        if (typeof made === "string") {
+          return { text: made, fail: true };
+        }
+        // a word to the phone to look now, then its answer, if it comes soon
+        Push.fcm(cloud, user, "", "hands");
+        return Hands.wait(dir, made.id, tz);
       }
       default: {
         return { text: "No tool " + name + ".", fail: true };

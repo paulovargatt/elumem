@@ -131,6 +131,13 @@ class Translate(private val t: ChatTexts) {
                     ?.let { t.s(R.string.chat_tool_remind, it) } ?: t.s(R.string.chat_tool_remind_bare)
             "recall" -> str("query")?.takeIf { it.isNotBlank() }?.let { t.s(R.string.chat_tool_recall, it) } ?: t.s(R.string.chat_tool_recall_bare)
             "day" -> str("date")?.takeIf { it.isNotBlank() }?.let { t.s(R.string.chat_tool_day, it) } ?: t.s(R.string.chat_tool_recall_bare)
+            // a page written (its card is the row's, ChatRows); empty html removes one
+            "page" -> if (str("html")?.isBlank() == true) t.s(R.string.chat_tool_page_removed)
+                else str("title")?.takeIf { it.isNotBlank() }?.let { t.s(R.string.chat_tool_page, it) } ?: t.s(R.string.chat_tool_page_bare)
+            "pages" -> t.s(R.string.chat_tool_pages)
+            // asked of this phone (hands/Hands.kt does it): said as asked, since the call says no more than that
+            "event" -> str("title")?.takeIf { it.isNotBlank() }?.let { t.s(R.string.chat_tool_event, it) } ?: t.s(R.string.chat_tool_event_bare)
+            "alarm" -> str("time")?.takeIf { it.isNotBlank() }?.let { t.s(R.string.chat_tool_alarm, it) } ?: t.s(R.string.chat_tool_alarm_bare)
             "reminders" -> t.s(R.string.chat_tool_reminders)
             "unremind" -> t.s(R.string.chat_tool_unremind)
             else -> t.s(R.string.chat_tool_other, c.name) + if (c.head.isNotBlank()) ": ${c.head}" else ""

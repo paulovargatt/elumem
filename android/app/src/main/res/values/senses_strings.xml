@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- what the phone tells Elumem by itself (senses/Senses.kt) -->
+    <string name="settings_senses">O que o Elumem percebe</string>
+    <string name="settings_place">Onde estou</string>
+    <string name="settings_place_hint">Só a cidade, nunca o endereço</string>
+    <string name="settings_calendar">Minha agenda</string>
+    <string name="settings_calendar_hint">Compromissos dos próximos dias</string>
+    <string name="senses_denied">Sem a permissão do Android o Elumem não fica sabendo.</string>
+</resources>

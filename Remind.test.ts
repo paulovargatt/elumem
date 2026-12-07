@@ -419,7 +419,7 @@ test("Skills: the agent's tools keep the profile and the reminders", () => {
   const u = member("gil");
   const dir = DIR + "/users/" + u;
   const skill = Skills.of(cloud, u, dir);
-  expect(skill.specs.map((s) => s.name)).toEqual(["profile", "self", "remind", "reminders", "unremind"]);
+  expect(skill.specs.map((s) => s.name)).toEqual(["profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm"]);
   expect(skill.call("profile", { section: "como falar", text: "Direto, sem rodeios." })).toMatchObject({ fail: false });
   expect(Profile.load(dir)).toEqual({ "como falar": "Direto, sem rodeios." });
   expect(skill.call("reminders", {})).toEqual({ text: "No reminders pending.", fail: false });
@@ -446,14 +446,14 @@ test("Tools: the master lists its skills, and a device's tools only while one is
   expect(names(plain, "main", true)).toEqual(["zoom", "date", "spawn", "tell", "shell", "read", "write", "edit", "computer"]);
   Tools.close(plain);
   const tools = Tools.serve(mem, { ...hooks, skills: Skills.of(cloud, member("hugo"), dir) });
-  expect(names(tools)).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind"]);
+  expect(names(tools)).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm"]);
   // a call by its name reaches the skill, the master's only
   const signal = new AbortController().signal;
   expect(await Tools.call(tools, "main", "profile", { section: "gostos", text: "Café sem açúcar." }, signal, "1")).toMatchObject({ fail: false });
   expect(Profile.load(dir)).toEqual({ gostos: "Café sem açúcar." });
   // a device open: its tools are listed again
   Tools.attach(tools, "tab", "mac", "who", { send: () => {}, live: () => true, computer: false, work: "~/work" });
-  expect(names(tools)).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind", "shell", "read", "write", "edit", "computer"]);
+  expect(names(tools)).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm", "shell", "read", "write", "edit", "computer"]);
   Tools.close(tools);
   Memory.stop(mem);
 });
@@ -492,6 +492,7 @@ const { Clock, ZONE } = await at("Clock.ts");
 const { Disk } = await at("Disk.ts");
 const { Memory } = await at("Memory.ts");
 const { Profile } = await at("Profile.ts");
+const { Brief } = await at("Brief.ts");
 const { Remind } = await at("Remind.ts");
 Chat.cloud = Cloud.open(() => {}, () => {}, async () => null);
 Main.listed.resolve();
@@ -510,6 +511,7 @@ first.posts += process.platform === "linux" ? 0 : 1;
 await Bun.sleep(20);
 await Disk.synced();
 Profile.set(first.mem.dir, "identidade", "Maria, padeira em Olinda.");
+Brief.set(first.mem.dir, "Dona da padaria Pão Quente, cliente do admin.");
 const then = Date.now() - 10 * 60e3;
 const when = Clock.text(Clock.wall(then + 5 * 60e3, ZONE));
 const say = Remind.add(Chat.cloud, m.id, { when, text: "Ligar para o João" }, then);
@@ -549,7 +551,7 @@ test("Server: a hello by name; a reminder due is said with no call, or wakes a t
   // the other woke Elumem, once: a note, and a turn on it
   expect(out.msgs.slice(2)).toEqual([["note", "[Agenda]\nPerguntar como foi a reunião"]]);
   expect(out.asks.length).toBe(1);
-  expect(out.asks[0]).toMatch(/Now: \w+day, \d{4}-\d\d-\d\d \d\d:\d\d \(America\/Sao_Paulo\)\n\nThe user's profile \(their name in the account: Maria\):\n\n## identidade\nMaria, padeira em Olinda\.\n\n/);
+  expect(out.asks[0]).toMatch(/Now: \w+day, \d{4}-\d\d-\d\d \d\d:\d\d \(America\/Sao_Paulo\)\n\nThe user's profile \(their name in the account: Maria\):\n\n## identidade\nMaria, padeira em Olinda\.\n\nFrom the admin who runs this Elumem, about this user \([^)]+\):\n\nDona da padaria Pão Quente, cliente do admin\.\n\nYour own notes /);
   expect(out.asks[0]).not.toContain("Devices open now");
   expect(out.asks[0]).toEndWith("Turn: the user's new message:\n\n[Agenda]\nPerguntar como foi a reunião");
   expect(out.busy).toBe(true);

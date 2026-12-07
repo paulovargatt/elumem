@@ -38,13 +38,15 @@ android {
             buildConfigField("String", "SERVER", "\"" + server + "\"")
         }
     }
+    // a debug build lives beside the real app on a phone, with its own data and sign-in, as "Elumem dev"
+    buildTypes { getByName("debug") { applicationIdSuffix = ".dev" } }
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "com.paulo.elumem"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // the server the app talks to; override with -PelumemServer=https://... (debug: the emulator's host)
         buildConfigField("String", "SERVER", "\"" + (elumemServer ?: "http://10.0.2.2:8788") + "\"")

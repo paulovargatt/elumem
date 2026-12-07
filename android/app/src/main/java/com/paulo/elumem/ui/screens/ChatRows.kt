@@ -147,6 +147,8 @@ interface RowActions {
     fun retry(id: String) {}
     fun remove(id: String) {}
     fun openAgent(name: String?) {}
+    /** A page Elumem wrote, from its card. */
+    fun openPage(name: String, title: String) {}
 }
 
 private val UserShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 8.dp, bottomStart = 24.dp)
@@ -168,7 +170,12 @@ fun ChatRow(item: ChatItem, actions: RowActions, modifier: Modifier = Modifier, 
         is ChatItem.Voice -> VoiceRow(item.durationMs, item.transcript, item.date, m)
         is ChatItem.Assistant -> AssistantRow(item, actions, m)
         is ChatItem.Thought -> ThoughtRow(item.text, live = false, m)
-        is ChatItem.Tool -> ToolRow(item.label, item.call?.name, item.detail, item.failed, item.running, m)
+        is ChatItem.Tool -> {
+            // a page written shows as its card: the call's own label and answer say nothing more
+            val page = item.page
+            if (page == null) ToolRow(item.label, item.call?.name, item.detail, item.failed, item.running, m)
+            else PageCard(page.title, m) { actions.openPage(page.name, page.title) }
+        }
         is ChatItem.AgentReport -> AgentRow(item, actions, m)
         is ChatItem.Note -> NoteRow(item.text, m)
         is ChatItem.Streaming -> StreamingRow(item, actions, m)
@@ -575,7 +582,7 @@ private fun toolIcon(name: String?, label: String): ImageVector = when (name) {
     "zoom" -> LumenIcons.Layers
     "web_search", "web_fetch" -> LumenIcons.Globe
     "spawn", "tell" -> LumenIcons.Agent
-    "read", "write", "edit" -> LumenIcons.File
+    "read", "write", "edit", "page", "pages" -> LumenIcons.File
     "date" -> LumenIcons.Calendar
     null -> when {
         label.startsWith("Consultou a memória") || label.startsWith("Leu a conversa") -> LumenIcons.Layers
@@ -629,6 +636,27 @@ private fun ToolRow(label: String, name: String?, detail: String?, failed: Boole
                 modifier = Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Lumen.Code).padding(12.dp),
             )
         }
+    }
+}
+
+/** A page Elumem wrote: its title on a card that opens it, full screen. */
+@Composable
+private fun PageCard(title: String, modifier: Modifier, onOpen: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp).fillMaxWidth().card(shape).clip(shape)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.page_open), onClick = onOpen)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(40.dp).background(Lumen.AccentSoft, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            LumenIcon(LumenIcons.File, 20.dp, Lumen.Accent)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = Elumem.type.rowTitle, color = Lumen.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.page_card_hint), style = Elumem.type.meta, color = Lumen.Muted)
+        }
+        LumenIcon(LumenIcons.ChevronRight, 20.dp, Lumen.Muted)
     }
 }
 

@@ -210,4 +210,39 @@ elumem-cli code paulo                         # ou um novo
 | Cópia do banco | `elumem-cli backup /var/lib/elumem/backup/cloud.db` |
 | Voltar à versão anterior | `sudo cp -p /opt/elumem/elumem.prev /opt/elumem/elumem && sudo cp -p /etc/systemd/system/elumem.service.prev /etc/systemd/system/elumem.service && sudo systemctl daemon-reload && sudo systemctl restart elumem` |
 
-O backup para fora da VM segue a seção 7, mas apontando para `/var/lib/elumem`. Os chats e a memória são arquivos, não SQLite, então um Litestream só do `cloud.db` não basta: use restic ou rclone na pasta toda.
+**Backup para fora da VM** (`deploy/vm/backup.sh`, uma vez por dia às 05:30 de Brasília):
+
+O script faz a cópia consistente do banco (`elumem-cli backup`), envia `/var/lib/elumem` inteiro com [restic](https://restic.net/) para um bucket e mantém 7 cópias diárias, 4 semanais e 6 mensais. O restic cifra tudo na própria VM antes de enviar, o que importa porque as chaves de API ficam no `cloud.db`. Os chats e a memória são arquivos, não SQLite, então um Litestream só do `cloud.db` não bastaria.
+
+1. Crie um bucket **só do Elumem** (no Cloudflare R2, por exemplo) e um token de leitura e escrita restrito a ele. Não reaproveite bucket nem token de outro serviço da VM.
+2. No seu PC, escreva um arquivo `elumem-backup.env` com quatro linhas. A senha do repositório é inventada por você, longa e aleatória: **guarde-a também fora da VM** (gerenciador de senhas). Sem ela, o backup não abre.
+
+   ```
+   RESTIC_REPOSITORY=s3:https://<conta>.r2.cloudflarestorage.com/<bucket>
+   RESTIC_PASSWORD=<senha longa e aleatória>
+   AWS_ACCESS_KEY_ID=<id do token do bucket>
+   AWS_SECRET_ACCESS_KEY=<segredo do token>
+   ```
+
+3. Instale o restic na VM (é o único pacote; o resto são arquivos do Elumem) e envie tudo. O arquivo com os segredos vai pelo stdin do ssh, nunca pela linha de comando:
+
+   ```sh
+   ssh usuario@vm "sudo apt-get install -y restic"
+   ssh usuario@vm "sudo install -m 600 -o root -g root /dev/stdin /etc/elumem-backup.env" < elumem-backup.env
+   ssh usuario@vm "mkdir -p /tmp/elumem-upload"
+   scp deploy/vm/backup.sh deploy/vm/elumem-backup.service deploy/vm/elumem-backup.timer usuario@vm:/tmp/elumem-upload/
+   ssh usuario@vm "sudo bash -s" < deploy/vm/backup-install.sh
+   ```
+
+   O instalador cria o repositório se o bucket estiver vazio, liga o timer e já faz o primeiro backup. Depois, apague o `elumem-backup.env` do PC.
+
+O painel admin mostra em **Visão geral** quando foi o último backup e se ele falhou ou atrasou (mais de um dia e meio sem cópia).
+
+| Tarefa | Comando |
+|---|---|
+| Rodar agora | `sudo systemctl start elumem-backup` |
+| Ver o que houve | `journalctl -u elumem-backup -n 40` · `systemctl list-timers elumem-backup.timer` |
+| Listar as cópias | `sudo bash -c 'set -a; . /etc/elumem-backup.env; restic snapshots'` |
+| Restaurar numa pasta de rascunho | `sudo bash -c 'set -a; . /etc/elumem-backup.env; restic restore latest --target /tmp/elumem-restauro'` |
+
+Na pasta restaurada, o banco é o `backup/cloud.db` (copie por cima de `cloud.db`); o `recall.db` de cada usuário não vai no backup e se refaz sozinho. **Teste a restauração a cada três meses.**

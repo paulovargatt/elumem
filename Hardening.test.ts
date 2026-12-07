@@ -41,8 +41,14 @@ beforeAll(async () => {
   }
   reader.releaseLock();
   const code = out.match(/[0-9A-Z]{4}-[0-9A-Z]{4}/)![0];
-  const res = await fetch(SITE + "/api/code", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, device: "test" }) });
-  token = (await res.json()).token;
+  // the code is printed before the server listens: asked again until it does
+  const ask = () => fetch(SITE + "/api/code", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, device: "test" }) });
+  let res = await ask().catch(() => null);
+  for (let i = 0; res === null && i < 100; i++) {
+    await Bun.sleep(50);
+    res = await ask().catch(() => null);
+  }
+  token = (await res!.json()).token;
   expect(token).toMatch(/^[\w-]{43}$/);
 });
 

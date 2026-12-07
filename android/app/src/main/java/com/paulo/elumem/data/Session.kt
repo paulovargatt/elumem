@@ -12,6 +12,8 @@ import com.paulo.elumem.capture.Recorder
 import com.paulo.elumem.push.Notifications
 import com.paulo.elumem.push.Push
 import com.paulo.elumem.push.Reminders
+import com.paulo.elumem.hands.Hands
+import com.paulo.elumem.senses.Senses
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -134,6 +136,10 @@ object Session {
         runCatching { Notifications.clearReplies(ctx) }
         // nor do its reminders ring here: their alarms, their notifications, and what was kept of the list
         runCatching { Reminders.clear(ctx) }
+        // nor does this phone go on telling where it is and what its calendar holds
+        runCatching { Senses.clear(ctx) }
+        // nor does it do what Elumem asked of the account that left
+        runCatching { Hands.clear(ctx) }
     }
 
     /** Tests only: forget the process-wide state (each Robolectric test has its own files). */
