@@ -10,11 +10,16 @@ Esta seção vale mais que o resto do arquivo onde os dois divergirem.
 - **O app compilou de primeira** e os testes passaram: `./gradlew testDebugUnitTest lintDebug` dá 185 testes, 0 falhas, lint com 0 erros (o `ScheduleExactAlarm` não aparece). As dúvidas da revisão sobre o `Dialog` no Robolectric e a contagem de alarmes não se confirmaram.
 - **Achados da revisão do Kotlin:** corrigidos os de número 1, 2, 3, 4 e 6, com testes novos em `RemindersTest.kt`. O 5 espera a decisão do Paulo e o 7 ficou como está. Detalhes na seção dos achados.
 - **Suíte do servidor:** o Ubuntu do WSL não subiu nesta máquina (`HCS_E_CONNECTION_TIMEOUT`, três tentativas; o `wsl --shutdown` não foi usado porque derrubaria os contêineres `redis` e `mysql` do Docker Desktop). A suíte rodou no Windows: 144 passam e 5 falham, todas da lista já conhecida do Windows (as 3 de `/tmp` do `Cloud.test.ts`, "an act's body is capped by its kind" e "a turn's wait names the model it runs on"). **Falta a confirmação no Linux.**
-- **Próximo passo:** os de número 3 em diante da lista "Próximos passos" (perguntar do tema, publicar, testar no celular). Nada foi publicado nem commitado nesta sessão.
+- **Suíte no Linux, depois:** o WSL voltou mais tarde na mesma sessão. `bun test --isolate` dá 148 de 148, três vezes seguidas. A primeira rodada depois do `rsync` teve uma falha sem nome que não se repetiu e cujo log não foi guardado.
+- **Publicado em 2026-12-07, a pedido do Paulo:**
+  - commits `d8963a3` e `1bc5a97` (o segundo regera o `web/app.js`, que estava atrás do `web/src/main.ts`); **sem push**;
+  - servidor em produção com esses commits: cópia do banco antes (`/var/lib/elumem/backup/cloud-antes-2026-12-07.db`), `install.sh`, serviço ativo, `/api/reminders` responde 401 sem sessão e `/api/login` responde 404, por dentro e pelo endereço público; a Trama seguiu ativa;
+  - APK release 0.2.0 (versionCode 2) em `android/app/build/outputs/apk/release/app-release.apk`, assinado com a chave de sempre.
+- **Próximo passo:** testar no celular (item 5 da lista "Próximos passos") e as perguntas em aberto para o Paulo. O trabalho de tema entrou no APK como veio; o Paulo ainda não disse se está pronto.
 
 ## Resumo em três linhas
 
-- Nada disto está em produção. O servidor em produção ainda é o do commit anterior.
+- Em 2026-12-06 nada disto estava em produção; foi publicado em 2026-12-07 (ver a atualização acima).
 - O lado do servidor foi testado e provado num servidor real com o provedor de IA e o FCM simulados.
 - O lado Android foi escrito sem compilar, na máquina anterior. Em 2026-12-07 ele compilou e passou nos testes (ver a atualização acima); ainda não foi visto num celular.
 

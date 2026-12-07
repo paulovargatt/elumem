@@ -107,13 +107,15 @@ O `RecorderServiceTest` às vezes falha por questão de tempo e passa ao rodar d
 - **Nunca imprima segredos.** Para olhar um `.env`, use só `cut -d= -f1`. Valores de arquivos vão pelo stdin do ssh, nunca pela linha de comando.
 - **Não compile nem use git no servidor:** compile no PC e envie o artefato.
 
-## Estado em 2026-12-06 e o que falta
+## Estado em 2026-12-07 e o que falta
 
-**Leia primeiro o `ANDAMENTO.md`**: ele diz o que foi escrito por último, o que não foi compilado nem testado, e a ordem dos próximos passos.
+**Leia primeiro o `ANDAMENTO.md`**: ele diz o que foi feito por último, o que ainda não foi visto num celular nem com um modelo de verdade, e a ordem dos próximos passos.
+
+- **Produção em 2026-12-07:** o servidor publicado é o do commit `1bc5a97` (tudo o que está descrito abaixo). A versão anterior ficou na VM como `*.prev`, e há uma cópia do banco de antes da atualização em `/var/lib/elumem/backup/cloud-antes-2026-12-07.db`.
 
 - O servidor está no ar e o Paulo já entrou no admin e cadastrou a chave.
-- O APK release 0.1.0 foi gerado. Ainda não foi confirmado num celular de verdade.
-- Uma auditoria de segurança encontrou 0 problemas críticos ou altos. As correções estão **neste commit, mas ainda não estão em produção**:
+- O APK release 0.2.0 (versionCode 2) foi gerado em 2026-12-07, assinado com a chave de `~/.elumem-keys/` e apontando para a produção. Nenhum APK foi confirmado num celular de verdade ainda.
+- Uma auditoria de segurança encontrou 0 problemas críticos ou altos. As correções estão em produção desde 2026-12-07:
   - as rotas de login por email/terminal do upstream respondem 404;
   - corpo de requisição limitado a 64 KB, salvo `/api/act`;
   - limites por tipo de envio: mensagem com até 20 imagens de 20 MB, voz até 25 MB, importação até 100 MB;
@@ -122,15 +124,14 @@ O `RecorderServiceTest` às vezes falha por questão de tempo e passa ao rodar d
   - cabeçalhos de segurança e erros 500 genéricos;
   - sandbox systemd mais forte (exposição 1.3);
   - no Android, o endereço do servidor só pode ser trocado em build de debug, e o app só aceita imagens compartilhadas por `content://`.
-  - Antes de publicar: rode os testes, gere a build (`build.sh`), faça o deploy e gere o APK novo.
-- Perfil, relógio, lembretes, notas próprias, iniciativa própria, reflexão noturna e a persona no `prompt.txt` foram escritos em 2026-12-06 e **também não estão em produção**. A busca na memória (`Recall.ts`) foi escrita em seguida e está no mesmo estado. Os testes ficam em `Remind.test.ts`, `Night.test.ts` e `Recall.test.ts`. A entrega confirmada dos lembretes (`firings`, rotas `/api/reminders`) veio depois, no servidor e no app. A parte do app (alarme local, confirmação, "Feito" e "Adiar 1h", tela Lembretes, canal "Lembretes", rótulos das ferramentas, envio do fuso) compilou e passou nos testes em 2026-12-07 (`RemindersTest.kt`, `RemindersShotTest.kt`; 185 testes no app, lint sem erros), mas **nunca tocou num celular de verdade**. Publique o servidor antes do APK: um APK novo com servidor antigo não quebra, mas fica sem lista e sem alarme local.
-- O comportamento com um modelo de verdade ainda não foi visto: a persona, a entrevista do perfil e a qualidade da reflexão noturna só foram testadas com um provedor simulado. Depois do deploy, leia o log de uma noite em `users/<id>/docs/agent/` antes de liberar para os amigos, e defina o limite mensal padrão antes de ligar a reflexão para todos.
+- Perfil, relógio, lembretes, notas próprias, iniciativa própria, reflexão noturna e a persona no `prompt.txt` foram escritos em 2026-12-06 e estão em produção desde 2026-12-07, assim como a busca na memória (`Recall.ts`). Os testes ficam em `Remind.test.ts`, `Night.test.ts` e `Recall.test.ts`. A entrega confirmada dos lembretes (`firings`, rotas `/api/reminders`) veio depois, no servidor e no app. A parte do app (alarme local, confirmação, "Feito" e "Adiar 1h", tela Lembretes, canal "Lembretes", rótulos das ferramentas, envio do fuso) compilou e passou nos testes em 2026-12-07 (`RemindersTest.kt`, `RemindersShotTest.kt`; 185 testes no app, lint sem erros), mas **nunca tocou num celular de verdade**. Ao atualizar, publique o servidor antes do APK: um APK novo com servidor antigo não quebra, mas fica sem lista e sem alarme local.
+- O comportamento com um modelo de verdade ainda não foi visto: a persona, a entrevista do perfil e a qualidade da reflexão noturna só foram testadas com um provedor simulado. Leia o log de uma noite em `users/<id>/docs/agent/` antes de liberar para os amigos, e defina o limite mensal padrão antes de ligar a reflexão para todos.
 - App Android, fluidez e modo escuro (2026-12-06; compilou e passou nos testes em 2026-12-07, **nunca visto num celular**). O modo escuro é ligado por uma lâmpada na barra do chat (`ui/components/Lamp.kt`), com revelação circular a partir do bulbo (`ui/theme/ThemeReveal.kt`). Nunca segue o sistema, e o padrão é sempre claro.
   - As cores de `Lumen` são getters sobre `LumenMode` (`ui/theme/Tokens.kt`, `LumenMode.kt`). Não guarde uma cor `Lumen.X` em `val` de topo nem em `remember` sem a chave do modo.
   - Paletas: `Lumen.Light` ("B · Luz") e `Lumen.Dark` ("B · Noite"). No escuro, os botões preenchidos têm texto escuro (#0B0E2A) sobre índigo claro, por contraste (aprovado pelo Paulo).
   - Movimento em `ui/theme/Motion.kt`. Entrada das mensagens novas, badge de não lidas, visualizador de imagem com zoom, "Copiado", fade do texto em streaming, hápticos por ação.
   - Os testes (`ThemeTest`) gravam as capturas `N-*` do escuro em `android/app/build/shots`. Falta conferir no celular a lâmpada, o zoom de imagem e o copiar.
-- Segunda leva de endurecimento (2026-12-07, **sem commit e fora de produção**; os testes do servidor e do app passam com ela, mas ela não tem testes próprios no servidor):
+- Segunda leva de endurecimento (em produção desde 2026-12-07; os testes do servidor e do app passam com ela, mas ela não tem testes próprios no servidor):
   - Servidor: "salas" de memória para trabalho pesado (`Memory.room`: imagem/importação e voz), no máximo 2 áudios no transcritor, 16 envios com corpo ao mesmo tempo (4 por usuário), 1 importação sendo lida e 2 sendo resumidas, até 100 mil mensagens por importação; o espaço em disco é reservado por envio; o transcritor tem limite de 90 s e uma resposta cortada vira erro, sem cobrança; erros internos de um `act` e do admin respondem um texto genérico e vão para o log.
   - Web (`web/src/main.ts`, com o `web/app.js` gerado): a página só explica o acesso por código; imagens são reduzidas para 2048 px antes do envio, até 20 por mensagem.
   - Android: até 20 imagens por mensagem; GIF acima dos limites do servidor vai como primeiro quadro; a cópia crua de uma imagem nunca sobra no cache; build release só aceita servidor `https://` e, sem `-PelumemServer`, aponta para a produção.
