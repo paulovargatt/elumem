@@ -36,17 +36,37 @@ android {
         getByName("release") {
             val server = elumemServer?.takeIf { it.startsWith("https://") } ?: "https://elumem.automamkt.com"
             buildConfigField("String", "SERVER", "\"" + server + "\"")
+            // R8: unused code and resources left out, the rest optimized (names kept: proguard-rules.pro)
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     // a debug build lives beside the real app on a phone, with its own data and sign-in, as "Elumem dev"
     buildTypes { getByName("debug") { applicationIdSuffix = ".dev" } }
+    // "trial": the release as R8 leaves it, in the place of "Elumem dev" (same package and key as the debug build,
+    // so it installs over it), talking to a dev server over plain http. It is how a shrunk build is seen running
+    // on a phone before the real one is handed out:  ./gradlew installTrial -PelumemServer=http://localhost:8788
+    buildTypes {
+        create("trial") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".dev"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            buildConfigField("String", "SERVER", "\"" + (elumemServer ?: "http://localhost:8788") + "\"")
+        }
+    }
+    sourceSets.getByName("trial") {
+        manifest.srcFile("src/debug/AndroidManifest.xml")
+        res.srcDir("src/debug/res")
+    }
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "com.paulo.elumem"
         minSdk = 28
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.5.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // the server the app talks to; override with -PelumemServer=https://... (debug: the emulator's host)
         buildConfigField("String", "SERVER", "\"" + (elumemServer ?: "http://10.0.2.2:8788") + "\"")
