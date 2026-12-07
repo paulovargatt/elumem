@@ -14,4 +14,4 @@ E eu lembro:
 
 > “A de fermentação natural com 75% de hidratação e 12 h na geladeira. Você disse que a casca ficou ótima, mas o miolo ainda saiu denso.”
 
-Para começar, me conte um pouco sobre você: como prefere ser chamado e o que quer que eu guarde.
+Para começar, me conte um pouco sobre você: como prefere ser chamado, o que você faz, o que anda ocupando a sua cabeça. Pode ser por voz, do seu jeito, sem pressa.

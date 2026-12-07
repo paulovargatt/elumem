@@ -29,6 +29,21 @@ Decisões do Paulo, que não devem ser reabertas:
   - `Usage.ts`: uso e limites, com o mês no horário de Brasília.
   - `Push.ts`: FCM HTTP v1. O estilo padrão é `data`.
   - `Cli.ts`: ferramentas do admin pela linha de comando.
+  - `Profile.ts`: dois documentos que não somem com o tempo, mostrados ao modelo no início de cada turno: o perfil do usuário (`users/<id>/profile.json`, até 6 KB) e as notas do próprio Elumem (`self.json`, até 3 KB; a seção `pensamentos` guarda o que ele quer puxar na próxima conversa). O usuário nunca vê as notas.
+  - `Clock.ts`: hora no fuso do usuário. O fuso padrão é `America/Sao_Paulo`; o app envia o dele em `/ws?tz=`.
+  - `Remind.ts`: lembretes (tabelas `reminders` e `zones`) e o relógio que os dispara a cada 15 s. Modo `say` entrega o texto sem chamar a IA; modo `wake` acorda o Elumem com uma nota `[Agenda]`.
+    - Iniciativa própria (`own`): um retorno que ninguém pediu. Sempre `wake`, uma vez só, entre 8h e 22h do usuário, no máximo 3 por semana. Depois de 2 sem resposta do usuário, o próximo é descartado sem ser dito (`Chat.remind`); o mesmo acontece se o limite de gasto estourou.
+    - Entrega confirmada: cada lembrete `say` dito vira uma linha em `firings`. Se o app daquele usuário já pediu `GET /api/reminders` alguma vez (tabela `apps`), o push é reenviado até 3 vezes enquanto ninguém confirmar: 2, 10 e 30 min depois do envio anterior. Um app antigo, que nunca pede a lista, recebe um push só, como antes.
+    - Rotas do app (`Remind.http`, só com sessão):
+      - `GET /api/reminders`: os lembretes pendentes, sem os próprios do Elumem, cada um com `ahead` (os próximos horários, para o alarme local do celular; só os de modo `say` devem virar alarme, porque o texto de um `wake` é uma nota para o Elumem), e `unseen` (ditos nas últimas 24 h e não confirmados).
+      - `POST /api/reminders/seen`: `{id}` do disparo. Ou `{reminder, due}`, a partir de 60 s antes da hora, quando o alarme do celular mostrou primeiro: nesse caso o servidor não envia push.
+      - `POST /api/reminders/snooze`: `{id, minutes}` (id do disparo) ou `{reminder, due, minutes}`, de 1 min a 7 dias. Cria um lembrete novo e confirma o antigo.
+      - `POST /api/reminders/cancel`: `{id}` do lembrete.
+    - O push de lembrete leva `rid`, `due` e `fid` nos dados, e a tag da notificação é `elumem-reminder-<rid>-<due>`. O alarme local do app deve usar a mesma tag, para a notificação não aparecer duas vezes.
+  - `Night.ts` + `night.txt`: reflexão noturna. Entre 3h e 5h do fuso do usuário, uma vez por noite (tabela `nights`), e só se ele escreveu desde a noite anterior, um agente próprio (papel `night` em `Tools.ts`) relê o dia, atualiza perfil e notas e pode agendar um retorno próprio. Não deixa mensagem no chat, não aparece no app e não é retomado após um restart. Custa uma chamada de agente por usuário ativo por noite; `UNII_NIGHT=off` desliga.
+  - `Recall.ts`: busca na memória. `recall(palavras)` acha mensagens pelo texto, sem diferenciar acento nem maiúscula, e `day(data)` lista o que foi dito num dia do usuário. O índice fica em `users/<id>/recall.db` (FTS5 do SQLite), é atualizado a cada busca e pode ser apagado: ele se refaz a partir do chat. Não indexa chamadas de ferramenta nem as saídas delas, e a busca ignora o turno em andamento.
+  - `Skills.ts`: as ferramentas `profile`, `self`, `remind`, `reminders`, `unremind`, `recall` e `day` do agente. A reflexão noturna recebe `profile`, `self`, `remind` (sempre próprio), `reminders`, `recall` e `day`.
+  - As ferramentas de computador do upstream (`shell`, `read`, `write`, `edit`, `computer`) só são listadas quando há um terminal conectado, o que não acontece no Elumem.
 - Dados: SQLite `cloud.db` e chats em JSONL, em `UNII_DIR/users/<id>`.
 - Estilo: cada arquivo começa com um comentário de cabeçalho. Siga o estilo do arquivo que está editando.
 
@@ -37,6 +52,13 @@ Decisões do Paulo, que não devem ser reabertas:
 - Versões: Kotlin 2.4, Compose BOM 2026.12, AGP 9.3, minSdk 28, targetSdk 36.
 - O endereço do servidor é definido na compilação: `-PelumemServer=https://...`.
 - O Firebase é inicializado com a configuração que o servidor envia, então o app não usa `google-services.json`.
+- Lembretes no celular (`push/Reminders.kt`, `push/ReminderReceiver.kt`, `ui/screens/RemindersScreen.kt`):
+  - O app guarda a lista do servidor e arma um alarme próprio (AlarmManager) para cada lembrete de modo `say`, então ele toca sem internet. Os alarmes são rearmados quando o celular reinicia ou o app é atualizado.
+  - Um lembrete é uma notificação só, venha pelo alarme, pelo push, pelo push repetido ou pela lista: a tag é `elumem-reminder-<rid>-<due>`, id 0. O que o celular mostra ele confirma ao servidor; sem rede, a confirmação fica guardada e vai por um job do WorkManager.
+  - A notificação tem "Feito" e "Adiar 1h". O adiar é feito no servidor; se ele não responder, o próprio celular mostra o mesmo lembrete de novo em 1 hora.
+  - A lista é buscada ao abrir o app, ao voltar para a frente, ao fim de cada turno, quando chega um push e quando um alarme toca.
+  - A tela "Lembretes" abre por Ajustes e só lista e cancela. Criar lembrete continua sendo pela conversa.
+  - Limite conhecido: um lembrete cancelado em outro aparelho ainda toca neste se o app não buscou a lista depois do cancelamento.
 
 **Deploy:** em `deploy/`. Docker + Caddy é opcional. A produção usa `deploy/vm/` (systemd, sem Docker).
 
@@ -87,6 +109,8 @@ O `RecorderServiceTest` às vezes falha por questão de tempo e passa ao rodar d
 
 ## Estado em 2026-12-06 e o que falta
 
+**Leia primeiro o `ANDAMENTO.md`**: ele diz o que foi escrito por último, o que não foi compilado nem testado, e a ordem dos próximos passos.
+
 - O servidor está no ar e o Paulo já entrou no admin e cadastrou a chave.
 - O APK release 0.1.0 foi gerado. Ainda não foi confirmado num celular de verdade.
 - Uma auditoria de segurança encontrou 0 problemas críticos ou altos. As correções estão **neste commit, mas ainda não estão em produção**:
@@ -99,6 +123,13 @@ O `RecorderServiceTest` às vezes falha por questão de tempo e passa ao rodar d
   - sandbox systemd mais forte (exposição 1.3);
   - no Android, o endereço do servidor só pode ser trocado em build de debug, e o app só aceita imagens compartilhadas por `content://`.
   - Antes de publicar: rode os testes, gere a build (`build.sh`), faça o deploy e gere o APK novo.
+- Perfil, relógio, lembretes, notas próprias, iniciativa própria, reflexão noturna e a persona no `prompt.txt` foram escritos em 2026-12-06 e **também não estão em produção**. A busca na memória (`Recall.ts`) foi escrita em seguida e está no mesmo estado. Os testes ficam em `Remind.test.ts`, `Night.test.ts` e `Recall.test.ts`. A entrega confirmada dos lembretes (`firings`, rotas `/api/reminders`) veio depois, no servidor e no app. A parte do app (alarme local, confirmação, "Feito" e "Adiar 1h", tela Lembretes) foi escrita **sem compilar e sem rodar os testes** (`RemindersTest.kt`, `RemindersShotTest.kt`), e nunca tocou num celular de verdade. Publique o servidor antes do APK: um APK novo com servidor antigo não quebra, mas fica sem lista e sem alarme local. A parte Android (canal "Lembretes", rótulos das ferramentas, envio do fuso) foi escrita **sem compilar**: rode `./gradlew testDebugUnitTest` antes de gerar o APK.
+- O comportamento com um modelo de verdade ainda não foi visto: a persona, a entrevista do perfil e a qualidade da reflexão noturna só foram testadas com um provedor simulado. Depois do deploy, leia o log de uma noite em `users/<id>/docs/agent/` antes de liberar para os amigos, e defina o limite mensal padrão antes de ligar a reflexão para todos.
+- App Android, fluidez e modo escuro (2026-12-06, **nunca compilado**: esta máquina não tem JDK/SDK). O modo escuro é ligado por uma lâmpada na barra do chat (`ui/components/Lamp.kt`), com revelação circular a partir do bulbo (`ui/theme/ThemeReveal.kt`). Nunca segue o sistema, e o padrão é sempre claro.
+  - As cores de `Lumen` são getters sobre `LumenMode` (`ui/theme/Tokens.kt`, `LumenMode.kt`). Não guarde uma cor `Lumen.X` em `val` de topo nem em `remember` sem a chave do modo.
+  - Paletas: `Lumen.Light` ("B · Luz") e `Lumen.Dark` ("B · Noite"). No escuro, os botões preenchidos têm texto escuro (#0B0E2A) sobre índigo claro, por contraste (aprovado pelo Paulo).
+  - Movimento em `ui/theme/Motion.kt`. Entrada das mensagens novas, badge de não lidas, visualizador de imagem com zoom, "Copiado", fade do texto em streaming, hápticos por ação.
+  - Antes do APK: `./gradlew testDebugUnitTest` (`ThemeTest`, capturas `N-*` do escuro em `build/shots`) e conferir no celular a lâmpada, o zoom de imagem e o copiar.
 - **Pendências:**
   - Firebase: o Paulo cria o projeto `com.paulo.elumem` e envia o `service-account.json` e o `google-services.json` em admin → Push.
   - Backup para fora da VM: ainda não existe. Use restic ou rclone com bucket e token próprios, nunca o `trama-backup`. O Litestream não cobre os chats em JSONL.

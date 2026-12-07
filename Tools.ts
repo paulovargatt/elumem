@@ -11,6 +11,14 @@
 // link is lost stays, its jobs waiting, until it quits. It is told its
 // jobs' ids as they change, and each job new to it; a job's output is an
 // act (Server.ts).
+// The master's tools also hold those its server adds (hooks.skills:
+// Elumem's profile, notes and reminders, Skills.ts).
+// Elumem's night reflection (Night.ts) is an agent too, of a role of its
+// own (night, its prompt night.txt): its calls get the view, what a
+// turn's message starts with (hooks.context) and some of the server's
+// tools (Skill.night). Nobody waits on it: its report reaches no one, the
+// master is neither shown it nor able to tell it (Tools.seen), and a
+// restart drops it.
 // An agent (subagent or computer task) has a name and a log; each call
 // gets its context and its whole log, so a told agent goes on even after
 // a restart; its replies reach the chat as one "[Name]" message.
@@ -30,6 +38,7 @@ import { clip_page } from "./Clip.ts";
 import * as config from "./Config.ts";
 import { COMPUTER, INT, STR, TOOLS, spec, type Job, type Spec } from "./Machine.ts";
 import { Memory } from "./Memory.ts";
+import NIGHT_TEXT from "./night.txt" with { type: "text" };
 import PROMPT from "./prompt.txt" with { type: "text" };
 import { EFFORTS, Pick } from "./Pick.ts";
 import type { Live } from "./View.ts";
@@ -57,7 +66,7 @@ export type Link = { send: (msg: object) => void; live: () => boolean; computer:
 // at work, the view its calls get and its replies so far
 export type Agent = {
   name    : string;
-  role    : { $: "sub"; effort: string | null } | { $: "hands"; device: string };
+  role    : { $: "sub"; effort: string | null } | { $: "hands"; device: string } | { $: "night" };
   call    : Call | null;
   live    : Live[];
   calls   : Record<string, string>; // its tool calls awaiting their results, by id (Chat.on)
@@ -74,8 +83,14 @@ export type Moved = {
   agents  : Array<Omit<Agent, "role" | "call"> & { call: string }>;
 };
 
+// tools a server adds to the master's (Elumem's: Skills.ts): their specs,
+// those the night's reflection gets, and what runs one by its name
+// (night: for the night's reflection)
+export type Skill = { specs: Spec[]; night: Spec[]; call: (name: string, args: any, night: boolean) => Out | Promise<Out> };
+
 // what the server does for agents (report: work stopped stays unanswered;
-// pick: the chat's pick; halt: what stops its turn)
+// pick: the chat's pick; halt: what stops its turn; skills: none, or the
+// tools it adds; context: none, or what a turn's message starts with)
 type Hooks = {
   push   : (agent: Agent, kind: Kind, text: string) => void;
   on     : (agent: Agent, ev: Event) => void;
@@ -83,6 +98,8 @@ type Hooks = {
   change : () => void;
   pick   : () => Pick;
   halt   : () => AbortSignal;
+  skills?: Skill;
+  context?: () => Block;
 };
 
 // the tools: what pays the calls (none: the vendors' keys); where its
@@ -174,10 +191,15 @@ ask. date(id) gives the date and time of message id. zoom("Name") gives
 an agent's whole chat.`;
 
 // an agent's log starts with a note of what it is: SUB_NOTE, and its
-// effort if not the configured one; or HANDS_NOTE and its device
+// effort if not the configured one; or HANDS_NOTE and its device; or
+// NIGHT_NOTE
 const SUB_NOTE   = "subagent";
 const SUB_AT     = " at effort ";
 const HANDS_NOTE = "computer task on ";
+const NIGHT_NOTE = "night reflection";
+
+// the night reflection's prompt: night.txt
+const NIGHT = NIGHT_TEXT.trim();
 
 // the devices: how they work, in the system prompt (DEVICES); those open
 // now, at the start of each call's message (Tools.devices), so one
@@ -264,7 +286,7 @@ export namespace Tools {
   // messages: read from their calls, so the list is never kept apart and
   // can't drift from the truth
   export function at_work(tools: Tools): Block {
-    const names = Tools.working(tools).map((a) => a.name);
+    const names = Tools.seen(tools).map((a) => a.name);
     return { text: "Agents at work now: " + (names.length === 0 ? "none." : names.join(", ") + ".") + "\n\n", mark: false };
   }
 
@@ -325,7 +347,7 @@ export namespace Tools {
       }
       case "tools/call": {
         const name = String(params.name);
-        const has = Tools.list(tools, who).some((t) => t.name === name);
+        const has = Tools.list(tools, who, true).some((t) => t.name === name);
         const out = has ? await Tools.call(tools, who, name, params.arguments ?? {}, signal, id) : { text: "No tool " + name + ".", fail: true };
         const imgs = (out.imgs ?? []).map((img) => ({ type: "image", data: img.data, mimeType: img.type }));
         return { content: [{ type: "text", text: out.text }, ...imgs], isError: out.fail };
@@ -337,16 +359,31 @@ export namespace Tools {
     return null;
   }
 
-  export function list(tools: Tools, who: string): Spec[] {
+  // a caller's tools: those that run on a device only while one is open
+  // (Elumem's users have none: a phone is no device, and every call
+  // carried five tools no one could run), or `all` (what a call may
+  // still name: a device that closed mid-call answers why, Tools.open)
+  export function list(tools: Tools, who: string, all = false): Spec[] {
+    const open = all || Tools.opened(tools).length > 0;
     if (who === "main") {
-      return [...OWN, ...BOSS, ...kit(who), HAND];
+      return [...OWN, ...BOSS, ...(tools.hooks.skills?.specs ?? []), ...(open ? [...kit(who), HAND] : [])];
     }
-    return tools.agents.get(who)?.role.$ === "hands" ? [COMPUTER] : [...OWN, ...kit(who)];
+    const role = tools.agents.get(who)?.role.$;
+    if (role === "night") {
+      return [...OWN, ...(tools.hooks.skills?.night ?? [])];
+    }
+    return role === "hands" ? [COMPUTER] : [...OWN, ...(open ? kit(who) : [])];
   }
 
   // id: a job's, if it starts one
   export async function call(tools: Tools, who: string, name: string, args: any, signal: AbortSignal, id: string): Promise<Out> {
     const mem = tools.mem;
+    const skills = tools.hooks.skills;
+    const night = tools.agents.get(who)?.role.$ === "night";
+    const mine = who === "main" ? skills?.specs : night ? skills?.night : undefined;
+    if (mine?.some((t) => t.name === name)) {
+      return skills!.call(name, args, night);
+    }
     switch (name) {
       case "zoom": {
         const id = String(args.id);
@@ -516,7 +553,7 @@ export namespace Tools {
 
   export async function tell(tools: Tools, name: string, message: string): Promise<string> {
     const agent = Tools.agent(tools, name);
-    if (agent === null) {
+    if (agent === null || agent.role.$ === "night") {
       return "No agent " + name + " to tell.";
     }
     if (agent.call !== null) {
@@ -539,7 +576,8 @@ export namespace Tools {
     const agent = { name, role, call: null, live: [], calls: {}, stop: false, view, replies: [] };
     fs.mkdirSync(config.WORK + "/" + name, { recursive: true });
     tools.agents.set(name, agent);
-    tools.hooks.push(agent, "note", role.$ === "sub" ? SUB_NOTE + (role.effort === null ? "" : SUB_AT + role.effort) : HANDS_NOTE + role.device);
+    const sub = role.$ === "sub" ? SUB_NOTE + (role.effort === null ? "" : SUB_AT + role.effort) : null;
+    tools.hooks.push(agent, "note", sub ?? (role.$ === "hands" ? HANDS_NOTE + role.device : NIGHT_NOTE));
     tools.hooks.push(agent, "user", task);
     Tools.run(tools, agent);
     return name;
@@ -550,9 +588,10 @@ export namespace Tools {
     const log = tools.agents.has(name) ? null : Memory.agent(tools.mem, name);
     const note = log !== null && log.length > 0 && log[0].kind === "note" ? log[0].text : "";
     const sub = note === SUB_NOTE || note.startsWith(SUB_NOTE + SUB_AT);
-    if (sub || note.startsWith(HANDS_NOTE)) {
+    if (sub || note.startsWith(HANDS_NOTE) || note === NIGHT_NOTE) {
       const effort = note === SUB_NOTE ? null : note.slice((SUB_NOTE + SUB_AT).length);
-      const role: Agent["role"] = sub ? { $: "sub", effort } : { $: "hands", device: note.slice(HANDS_NOTE.length) };
+      const other: Agent["role"] = note === NIGHT_NOTE ? { $: "night" } : { $: "hands", device: note.slice(HANDS_NOTE.length) };
+      const role: Agent["role"] = sub ? { $: "sub", effort } : other;
       tools.agents.set(name, { name, role, call: null, live: [], calls: {}, stop: false, view: [], replies: [] });
     }
     return tools.agents.get(name) ?? null;
@@ -580,11 +619,13 @@ export namespace Tools {
 
   // what pays an agent's calls
   export function bill(tools: Tools, agent: Agent): Bill | undefined {
-    return tools.pay?.(agent.role.$ === "sub" ? "agent" : "computer", agent.name);
+    return tools.pay?.(agent.role.$ === "hands" ? "computer" : "agent", agent.name);
   }
 
   // a call of an agent, on config.AGENTS or else the chat's pick (a
-  // computer task's sees no view, and only its computer tool)
+  // computer task's sees no view, and only its computer tool; the night
+  // reflection's sees the view and what a turn's message starts with, and
+  // searches nothing)
   export function ask(tools: Tools, agent: Agent): Ask {
     const log = { text: Memory.agent_show(tools.mem, agent.name), mark: true };
     const server = Tools.at(tools, agent.name);
@@ -602,7 +643,23 @@ export namespace Tools {
         const system = Tools.system(HANDS.replace("{device}", role.device));
         return { ...run, system, blocks: [...agent.view, log], searches: 0, server, bill };
       }
+      case "night": {
+        const context = tools.hooks.context?.();
+        const blocks = [...agent.view, ...(context === undefined ? [] : [context]), log];
+        return { ...run, system: Tools.system(NIGHT), blocks, searches: 0, server, bill };
+      }
     }
+  }
+
+  // the night's reflection starts (Elumem's Night.ts), once the chat is
+  // summarized whole (on no turn's halt: none runs it); a string: why it
+  // didn't (Memory.settle)
+  export async function night(tools: Tools, task: string): Promise<string | null> {
+    const why = await Memory.settle(tools.mem, tools.mem.count, new AbortController().signal);
+    if (why === null) {
+      Tools.start(tools, { $: "night" }, task, Memory.view(tools.mem));
+    }
+    return why;
   }
 
   // a string: why there is none (Memory.settle)
@@ -657,6 +714,12 @@ export namespace Tools {
 
   export function working(tools: Tools): Agent[] {
     return [...tools.agents.values()].filter((a) => a.call !== null);
+  }
+
+  // those at work the master and the user are shown, and a restart goes
+  // on with: all but the night's reflection
+  export function seen(tools: Tools): Agent[] {
+    return Tools.working(tools).filter((a) => a.role.$ !== "night");
   }
 
   // every agent at work (name null), or the one named

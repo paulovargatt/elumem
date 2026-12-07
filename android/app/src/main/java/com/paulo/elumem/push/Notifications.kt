@@ -21,9 +21,14 @@ import androidx.core.graphics.drawable.IconCompat
 import com.paulo.elumem.MainActivity
 import com.paulo.elumem.R
 
-/** Notification channels and the one "conversation" notification of Elumem's replies. */
+/**
+ * Notification channels, the one "conversation" notification of Elumem's replies, and a notification per reminder
+ * (when to show one, and what its buttons do, is Reminders').
+ */
 object Notifications {
     const val CHANNEL_REPLIES = "replies"
+    /** Same id as the server's FCM reminders name (Push.ts): the user can give them their own sound. */
+    const val CHANNEL_REMINDERS = "reminders"
     const val CHANNEL_RECORDING = "recording"
 
     /** Extra on the intent that opens MainActivity: "open" = "chat". */
@@ -39,12 +44,17 @@ object Notifications {
     private const val GROUP = "com.paulo.elumem.CHAT"
     private const val SHORTCUT = "chat"
     private const val KEEP = 8
+    internal const val TAG_REMINDER = "elumem-reminder"
 
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_REPLIES, ctx.getString(R.string.channel_replies), NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = ctx.getString(R.string.channel_replies_desc) },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_REMINDERS, ctx.getString(R.string.channel_reminders), NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = ctx.getString(R.string.channel_reminders_desc) },
         )
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_RECORDING, ctx.getString(R.string.channel_recording), NotificationManager.IMPORTANCE_LOW)
@@ -65,6 +75,58 @@ object Notifications {
         val style = style(ctx)
         style.addMessage(NotificationCompat.MessagingStyle.Message(msg.body, msg.at, elumem(ctx)))
         post(ctx, style, quiet = false)
+    }
+
+    /**
+     * The tag of the notification of the reminder [rid] due at [due]: the server's own for it (Push.ts), so a
+     * push Android shows by itself and the one this app posts are the same notification. Its id is 0.
+     */
+    internal fun reminderTag(rid: Long, due: Long) = "$TAG_REMINDER-$rid-$due"
+
+    /**
+     * A reminder come due: a notification of its own, by its time, never merged into the conversation's (a later
+     * reply must not replace it), that opens the chat, where the reminder is Elumem's last message. One that says
+     * which it is (rid and due) is one notification however many times it comes, and has "Feito" and "Adiar 1h".
+     */
+    @SuppressLint("MissingPermission") // checked in allowed()
+    fun showReminder(ctx: Context, msg: PushMessage) {
+        if (!allowed(ctx)) return
+        val open = PendingIntent.getActivity(
+            ctx, 0, openChatIntent(ctx), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val rid = msg.rid
+        val due = msg.due
+        val b = NotificationCompat.Builder(ctx, CHANNEL_REMINDERS)
+        if (rid != null && due != null) {
+            b.addAction(0, ctx.getString(R.string.reminder_done), Reminders.action(ctx, Reminders.ACTION_DONE, rid, due, msg.body))
+            b.addAction(0, ctx.getString(R.string.reminder_snooze), Reminders.action(ctx, Reminders.ACTION_SNOOZE, rid, due, msg.body))
+        }
+        val n = b
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(ctx, R.color.elumem_accent))
+            .setContentTitle(msg.title)
+            .setContentText(msg.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(msg.body))
+            .setWhen(msg.at)
+            .setShowWhen(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        if (rid != null && due != null) NotificationManagerCompat.from(ctx).notify(reminderTag(rid, due), ID, n)
+        else NotificationManagerCompat.from(ctx).notify(TAG_REMINDER, (msg.at and 0x7fffffffL).toInt(), n)
+    }
+
+    /** Takes a reminder's notification away ("Feito", "Adiar 1h"). */
+    fun clearReminder(ctx: Context, rid: Long, due: Long) {
+        NotificationManagerCompat.from(ctx).cancel(reminderTag(rid, due), ID)
+    }
+
+    /** Sign-out: no reminder of the account that left stays on screen. */
+    fun clearReminders(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        nm.activeNotifications.filter { it.tag?.startsWith(TAG_REMINDER) == true }.forEach { nm.cancel(it.tag, it.id) }
     }
 
     /** The user replied from the notification: show it there (stops the reply spinner). */

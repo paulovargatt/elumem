@@ -111,6 +111,37 @@ object Api {
         postOk(ctx, "api/push/off", buildJsonObject { put("token", token) }.toString())
 
     /**
+     * GET /api/reminders: the pending reminders and the ones told that no phone confirmed; null when the server
+     * can't be reached or refuses. Asking is also what tells the server this user's app confirms what it shows.
+     */
+    suspend fun reminders(ctx: Context): ReminderList? = runCatching {
+        call(ctx, Request.Builder().url(url(ctx, "api/reminders")).build()).use {
+            if (!it.isSuccessful) return null
+            json.decodeFromString(ReminderList.serializer(), it.body.string())
+        }
+    }.getOrNull()
+
+    /**
+     * This phone showed a reminder: by its firing ([fid]) when the server told it, else by the reminder and its
+     * time (the phone's own alarm). True once the server has answered, whatever it said (nothing to try again);
+     * false when it wasn't reached.
+     */
+    suspend fun reminderSeen(ctx: Context, fid: Long?, reminder: Long, due: Long): Boolean {
+        val body = buildJsonObject {
+            if (fid != null) put("id", fid) else { put("reminder", reminder); put("due", due) }
+        }
+        val status = postStatus(ctx, "api/reminders/seen", body.toString())
+        return status != null && status < 500
+    }
+
+    /** A reminder that was shown, told again in [minutes] (a new reminder on the server). */
+    suspend fun reminderSnooze(ctx: Context, reminder: Long, due: Long, minutes: Int): Boolean =
+        postOk(ctx, "api/reminders/snooze", buildJsonObject { put("reminder", reminder); put("due", due); put("minutes", minutes) }.toString())
+
+    suspend fun reminderCancel(ctx: Context, id: Long): Boolean =
+        postOk(ctx, "api/reminders/cancel", buildJsonObject { put("id", id) }.toString())
+
+    /**
      * The server's "voice" act: the recording in, its transcription out ("" if nothing was heard).
      * Pass a stable [id] when retrying: the server answers a repeated id from its record, without transcribing again.
      */
@@ -149,6 +180,11 @@ object Api {
     private suspend fun postOk(ctx: Context, path: String, body: String): Boolean = runCatching {
         call(ctx, Request.Builder().url(url(ctx, path)).post(body.toRequestBody(JSON)).build()).use { it.isSuccessful }
     }.getOrDefault(false)
+
+    /** The HTTP status of a JSON POST; null when the server wasn't reached. */
+    private suspend fun postStatus(ctx: Context, path: String, body: String): Int? = runCatching {
+        call(ctx, Request.Builder().url(url(ctx, path)).post(body.toRequestBody(JSON)).build()).use { it.code }
+    }.getOrNull()
 
     private suspend fun answer(ctx: Context, res: Response): Answer = res.use {
         val text = it.body.string()

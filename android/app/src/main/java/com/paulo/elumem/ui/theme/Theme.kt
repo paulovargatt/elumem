@@ -1,14 +1,20 @@
 package com.paulo.elumem.ui.theme
 
+import android.content.res.Configuration
 import android.provider.Settings
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -39,7 +45,11 @@ val Manrope: FontFamily = FontFamily(
     },
 )
 
-/** The type scale of direction B (sizes in sp: they follow the person's font scale). */
+/**
+ * The type scale of direction B (sizes in sp: they follow the person's font scale). The same in both lamp modes:
+ * a different weight or tracking in the dark would re-wrap every message on the switch, so text would jump at the
+ * edge of the reveal and long chats would lose their scroll position. Only colors change.
+ */
 @Immutable
 class LumenType(private val f: FontFamily) {
     private fun s(size: Int, line: Int, w: FontWeight, track: TextUnit = 0.em, italic: Boolean = false, tabular: Boolean = false) = TextStyle(
@@ -55,6 +65,8 @@ class LumenType(private val f: FontFamily) {
     val brand = s(16, 24, FontWeight.ExtraBold, (-0.02).em)
     val lead = s(17, 26, FontWeight.Medium, (-0.005).em)
     val body = s(16, 24, FontWeight.Medium)
+    /** The assistant's replies: a touch more leading than [body], so long answers read like a page. */
+    val reading = s(16, 26, FontWeight.Medium, 0.002.em)
     val bodyStrong = s(16, 24, FontWeight.Bold)
     val rowTitle = s(15, 20, FontWeight.SemiBold)
     val section = s(15, 20, FontWeight.ExtraBold, (-0.01).em)
@@ -78,11 +90,13 @@ val LocalReducedMotion = staticCompositionLocalOf { false }
 object Elumem {
     val type: LumenType @Composable get() = LocalLumenType.current
     val reducedMotion: Boolean @Composable get() = LocalReducedMotion.current
+    /** True in the lamp's dark mode. */
+    val dark: Boolean get() = LumenMode.dark
 }
 
 /**
  * The app theme. [fonts] is Manrope in the app; tests pass a local family so nothing waits for a provider.
- * [reducedMotion] null = follow the system animator scale.
+ * [reducedMotion] null = follow the system animator scale. Light or dark comes from [LumenMode] (the lamp).
  */
 @Composable
 fun ElumemTheme(fonts: FontFamily = Manrope, reducedMotion: Boolean? = null, content: @Composable () -> Unit) {
@@ -90,20 +104,49 @@ fun ElumemTheme(fonts: FontFamily = Manrope, reducedMotion: Boolean? = null, con
     val reduced = reducedMotion ?: remember {
         runCatching { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
     }
+    val dark = LumenMode.dark
     val type = remember(fonts) { LumenType(fonts) }
-    val colors = lightColorScheme(
-        primary = Lumen.Accent, onPrimary = Lumen.OnAccent, primaryContainer = Lumen.AccentSoft, onPrimaryContainer = Lumen.Accent,
-        secondary = Lumen.Ink2, onSecondary = Lumen.Surface, background = Lumen.Ground, onBackground = Lumen.Ink,
-        surface = Lumen.Surface, onSurface = Lumen.Ink, surfaceVariant = Lumen.Chip, onSurfaceVariant = Lumen.Muted,
-        surfaceContainer = Lumen.Surface, surfaceContainerLow = Lumen.Surface, surfaceContainerHigh = Lumen.Surface,
-        surfaceContainerHighest = Lumen.Chip, outline = Lumen.Hairline, outlineVariant = Lumen.Divider,
-        error = Lumen.Danger, onError = Lumen.OnAccent, scrim = Lumen.Shadow,
-    )
+    val colors = colorScheme(dark)
+    // isSystemInDarkTheme() reads the night bits of the configuration; Material (the bottom sheet's dialog window
+    // picks its bar icon colors from it) must see the lamp, not the system setting
+    val base = LocalConfiguration.current
+    val config = remember(base, dark) {
+        Configuration(base).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                (if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
+        }
+    }
     val typography = Typography(
         bodyLarge = type.body, bodyMedium = type.caption, bodySmall = type.meta, titleLarge = type.title,
         titleMedium = type.rowTitle, labelLarge = type.button, labelMedium = type.meta, labelSmall = type.tiny,
     )
-    MaterialTheme(colorScheme = colors, typography = typography) {
-        CompositionLocalProvider(LocalLumenType provides type, LocalReducedMotion provides reduced, content = content)
+    val selection = TextSelectionColors(handleColor = Lumen.Accent, backgroundColor = Lumen.Selection)
+    CompositionLocalProvider(LocalConfiguration provides config) {
+        MaterialTheme(colorScheme = colors, typography = typography) {
+            CompositionLocalProvider(
+                LocalLumenType provides type, LocalReducedMotion provides reduced, LocalTextSelectionColors provides selection,
+                content = content,
+            )
+        }
     }
 }
+
+private fun colorScheme(dark: Boolean): ColorScheme {
+    val p = if (dark) Lumen.Dark else Lumen.Light
+    return if (dark) darkColorScheme(
+        primary = p.accent, onPrimary = p.onAccent, primaryContainer = p.accentSoft, onPrimaryContainer = p.ink,
+        secondary = p.ink2, onSecondary = p.surface, background = p.ground, onBackground = p.ink,
+        surface = p.surface, onSurface = p.ink, surfaceVariant = p.chip, onSurfaceVariant = p.muted,
+        surfaceContainer = p.surface, surfaceContainerLow = p.surface, surfaceContainerHigh = p.surface,
+        surfaceContainerHighest = p.chip, outline = p.hairline, outlineVariant = p.divider,
+        error = p.danger, onError = p.onAccent, scrim = p.shadow,
+    ) else lightColorScheme(
+        primary = p.accent, onPrimary = p.onAccent, primaryContainer = p.accentSoft, onPrimaryContainer = p.accent,
+        secondary = p.ink2, onSecondary = p.surface, background = p.ground, onBackground = p.ink,
+        surface = p.surface, onSurface = p.ink, surfaceVariant = p.chip, onSurfaceVariant = p.muted,
+        surfaceContainer = p.surface, surfaceContainerLow = p.surface, surfaceContainerHigh = p.surface,
+        surfaceContainerHighest = p.chip, outline = p.hairline, outlineVariant = p.divider,
+        error = p.danger, onError = p.onAccent, scrim = p.shadow,
+    )
+}
+

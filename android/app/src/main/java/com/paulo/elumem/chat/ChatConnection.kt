@@ -262,7 +262,10 @@ class ChatConnection(
     }
 }
 
-/** The real socket: OkHttp, `GET /ws?tab=<uuid>&wire=2` with the Bearer header (protocol §4.1). Never a device. */
+/**
+ * The real socket: OkHttp, `GET /ws?tab=<uuid>&wire=2&tz=<zone>` with the Bearer header (protocol §4.1). Never a
+ * device. `tz` is the phone's time zone (an IANA id): the server tells Elumem the time there and keeps reminders in it.
+ */
 class OkSocketOpener(private val ctx: Context) : SocketOpener {
     @Volatile private var client: OkHttpClient? = null
 
@@ -280,6 +283,7 @@ class OkSocketOpener(private val ctx: Context) : SocketOpener {
             .addPathSegment("ws")
             .addQueryParameter("tab", tab)
             .addQueryParameter("wire", Wire.VERSION.toString())
+            .addQueryParameter("tz", java.util.TimeZone.getDefault().id)
             .build()
         val req = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
         val ws = client().newWebSocket(req, object : WebSocketListener() {

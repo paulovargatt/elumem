@@ -30,10 +30,11 @@ private fun Modifier.css(shape: Shape, y: Dp, blur: Dp, spread: Dp, color: Color
     dropShadow(shape, Shadow(radius = blur, color = color, spread = spread, offset = DpOffset(0.dp, y)))
 
 /**
- * The white top line of glass and lit buttons (`inset 0 1px 0`): the shape minus itself moved down 1 dp.
+ * The light top line of glass and lit buttons (`inset 0 1px 0`): the shape minus itself moved down 1 dp.
  * Drawn as a plain path, not with `innerShadow`, which leaves what is under the surface showing through.
+ * [color] is read where the modifier is built (in composition), so it follows the lamp.
  */
-private fun Modifier.topLight(shape: Shape, color: Color = Color.White) = drawWithCache {
+private fun Modifier.topLight(shape: Shape, color: Color = Lumen.Highlight) = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val body = Path().apply { addOutline(outline) }
     val moved = Path().apply { addOutline(outline); translate(Offset(0f, 1.dp.toPx())) }
@@ -45,7 +46,8 @@ private fun Modifier.topLight(shape: Shape, color: Color = Color.White) = drawWi
 }
 
 /**
- * Cards and bubbles: hairline ring, contact shadow and a soft drop below. [shadowShape] lets an asymmetric
+ * Cards and bubbles: hairline ring, contact shadow and a soft drop below (on dark the shadows all but vanish,
+ * so the ring and the lighter surface over the ground carry the edge). [shadowShape] lets an asymmetric
  * (path-outlined) shape cast the shadow of a plain rounded rect: path shadows are rasterised as a whole
  * bitmap and render as a hard box on some pipelines, and the blur hides the corner difference anyway.
  */

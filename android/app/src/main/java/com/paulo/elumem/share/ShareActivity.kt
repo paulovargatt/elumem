@@ -32,6 +32,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,14 +124,18 @@ internal fun ShareSheet(shared: Shared, signedIn: Boolean, onClose: () -> Unit, 
         val id = rememberSaveable { UUID.randomUUID().toString() } // once per sheet: a double tap never sends twice
         val note = rememberTextFieldState()
         var sending by remember { mutableStateOf(false) }
-        val nothing = shared.text.isEmpty() && shared.images.isEmpty() && note.text.isBlank()
+        // flips only between blank and not: a keystroke in the note doesn't recompose the sheet
+        val nothing by remember(shared, note) { derivedStateOf { shared.text.isEmpty() && shared.images.isEmpty() && note.text.isBlank() } }
         val t = Elumem.type
         val hint = stringResource(R.string.share_note_hint)
 
+        // the sheet follows the lamp (ElumemTheme reads LumenMode); its scrim is deeper on dark, where the
+        // shadow can't set the sheet apart from whatever app is behind it
         ModalBottomSheet(
-            onDismissRequest = onClose, sheetState = sheet, containerColor = Lumen.Ground,
+            onDismissRequest = onClose, sheetState = sheet, containerColor = Lumen.Ground, contentColor = Lumen.Ink,
+            scrimColor = Lumen.Shadow.copy(alpha = if (Elumem.dark) .56f else .32f),
             shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-            dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).background(Lumen.Hairline, CircleShape)) },
+            dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).background(Lumen.Muted.copy(alpha = .35f), CircleShape)) },
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).navigationBarsPadding().imePadding(),

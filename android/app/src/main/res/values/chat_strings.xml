@@ -39,6 +39,16 @@
     <string name="chat_tool_write">Escreveu %1$s</string>
     <string name="chat_tool_edit">Editou %1$s</string>
     <string name="chat_tool_computer">Usou o computador</string>
+    <string name="chat_tool_profile">Anotou no seu perfil</string>
+    <string name="chat_tool_self">Anotou para si</string>
+    <string name="chat_tool_remind_own">Guardou para retomar depois</string>
+    <string name="chat_tool_remind">Agendou um lembrete: %1$s</string>
+    <string name="chat_tool_remind_bare">Agendou um lembrete</string>
+    <string name="chat_tool_recall">Procurou na memória: %1$s</string>
+    <string name="chat_tool_recall_bare">Procurou na memória</string>
+    <string name="chat_tool_day">Releu o dia %1$s</string>
+    <string name="chat_tool_reminders">Conferiu os lembretes</string>
+    <string name="chat_tool_unremind">Cancelou um lembrete</string>
     <string name="chat_tool_other">Usou a ferramenta %1$s</string>
     <string name="chat_tool_result">Resultado</string>
 
@@ -55,6 +65,7 @@
     <string name="chat_goal_nudge">O objetivo ainda não foi cumprido: continue.</string>
     <string name="chat_note_no_agent">Agente %1$s não encontrado.</string>
     <string name="chat_note_too_many">Muitas solicitações: espere um instante.</string>
+    <string name="chat_note_agenda">Agenda do Elumem: %1$s</string>
     <string name="chat_err_images">Imagens precisam ser PNG, JPEG, GIF ou WEBP.</string>
     <string name="chat_err_disk_full">O servidor está sem espaço; tente de novo daqui a pouco.</string>
     <string name="chat_why_busy">o serviço de IA está ocupado ou indisponível agora</string>

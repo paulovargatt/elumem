@@ -17,6 +17,14 @@ class PushPayloadTest {
         assertEquals(PushMessage("reply", "Elumem", "Oi!", 42), m)
     }
 
+    @Test fun reminderSaysWhichItIs() {
+        val data = mapOf("type" to "reminder", "title" to "Lembrete", "body" to "Ligar para o João", "at" to "1796609644101", "rid" to "1", "due" to "1796609640000", "fid" to "2")
+        assertEquals(PushMessage("reminder", "Lembrete", "Ligar para o João", 1796609644101, rid = 1, due = 1796609640000, fid = 2), PushPayload.parse(data))
+        // an older server's: none of the three
+        val old = PushPayload.parse(mapOf("type" to "reminder", "body" to "Ligar para o João", "at" to "5", "rid" to "x"))
+        assertEquals(PushMessage("reminder", "Elumem", "Ligar para o João", 5), old)
+    }
+
     @Test fun notificationOnly() {
         val m = PushPayload.parse(emptyMap(), null, "Teste de notificação do Elumem ✓", now = 7)
         assertEquals(PushMessage("reply", "Elumem", "Teste de notificação do Elumem ✓", 7), m)

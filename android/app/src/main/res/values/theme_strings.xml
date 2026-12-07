@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the lamp of the chat's top bar (light / dark) -->
+    <string name="cd_dark_mode">Modo escuro</string>
+    <string name="state_on">Ativado</string>
+    <string name="state_off">Desativado</string>
+    <string name="lamp_off">Apagar a luz</string>
+    <string name="lamp_on">Acender a luz</string>
+</resources>

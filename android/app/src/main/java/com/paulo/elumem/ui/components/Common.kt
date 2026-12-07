@@ -22,18 +22,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -48,6 +51,7 @@ import com.paulo.elumem.R
 import com.paulo.elumem.ui.brand.LocalMarkFrozenTime
 import com.paulo.elumem.ui.theme.Elumem
 import com.paulo.elumem.ui.theme.Lumen
+import com.paulo.elumem.ui.theme.Motion
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -57,7 +61,8 @@ import java.util.Locale
 
 /**
  * The "elumem" logotype (always the vector, never text: brand-spec §7). [reveal] draws it in left to right
- * with a small rise, the way the layers stack up.
+ * with a small rise, the way the layers stack up. The vector is drawn in ink, tinted with [Lumen.Ink] so it
+ * reads on the dark ground too.
  */
 @Composable
 fun ElumemWordmark(width: Dp, modifier: Modifier = Modifier, reveal: Boolean = false) {
@@ -69,6 +74,7 @@ fun ElumemWordmark(width: Dp, modifier: Modifier = Modifier, reveal: Boolean = f
         painterResource(R.drawable.ic_elumem_wordmark),
         contentDescription = "elumem",
         contentScale = ContentScale.FillWidth,
+        colorFilter = ColorFilter.tint(Lumen.Ink),
         modifier = modifier
             .width(width)
             .height(width * (148f / 720f))
@@ -85,7 +91,10 @@ fun ElumemWordmark(width: Dp, modifier: Modifier = Modifier, reveal: Boolean = f
     )
 }
 
-/** A centred modal on glass: title, body, and two actions (the right one is the confirm). */
+/**
+ * A centred modal on glass: title, body, and two actions (the right one is the confirm). It settles in with a
+ * small spring from 94 %, on top of the window's own fade.
+ */
 @Composable
 fun GlassDialog(
     title: String,
@@ -96,9 +105,14 @@ fun GlassDialog(
     danger: Boolean = false,
     dismiss: String? = null,
 ) {
+    val still = Elumem.reducedMotion || LocalMarkFrozenTime.current != null
+    val grow = remember { Animatable(if (still) 1f else 0.94f) }
+    LaunchedEffect(Unit) { if (grow.value < 1f) grow.animateTo(1f, Motion.lively()) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp), Lumen.Surface).padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth()
+                .graphicsLayer { scaleX = grow.value; scaleY = grow.value }
+                .glass(RoundedCornerShape(28.dp), Lumen.Surface).padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(title, style = Elumem.type.title.copy(fontSize = Elumem.type.title.fontSize * 0.9f), color = Lumen.Ink, modifier = Modifier.padding(end = 8.dp).semantics { heading() })
@@ -111,22 +125,32 @@ fun GlassDialog(
     }
 }
 
-/** A loading placeholder bar with a slow light sweep. */
+/**
+ * A loading placeholder bar with a slow light sweep ([Lumen.Shimmer]), clipped to its pill so the sweep never
+ * shows square corners. With animations off it is a still bar. The sweep is read in the draw phase only.
+ */
 @Composable
 fun SkeletonBar(width: Dp, height: Dp = 14.dp, modifier: Modifier = Modifier) {
-    val tr = rememberInfiniteTransition(label = "sk")
-    val x by tr.animateFloat(-1f, 2f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "x")
+    val sweep = if (Elumem.reducedMotion) null else {
+        rememberInfiniteTransition(label = "sk").animateFloat(-1f, 2f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "x")
+    }
     Box(
-        modifier.width(width).height(height).clipToBounds().background(Lumen.Chip, RoundedCornerShape(height / 2))
-            .drawWithContent {
-                drawContent()
+        modifier.width(width).height(height).clip(RoundedCornerShape(height / 2)).background(Lumen.Chip)
+            // the band is built once per size and mode (reading Lumen.Shimmer here keys the cache on the lamp);
+            // each frame only moves it
+            .drawWithCache {
                 val w = size.width
-                drawRect(
-                    Brush.horizontalGradient(
-                        0f to Color.Transparent, 0.5f to Color.White.copy(alpha = .55f), 1f to Color.Transparent,
-                        startX = w * x - w * .4f, endX = w * x + w * .4f,
-                    ),
+                val band = Brush.horizontalGradient(
+                    0f to Color.Transparent, 0.5f to Lumen.Shimmer, 1f to Color.Transparent,
+                    startX = -w * .4f, endX = w * .4f,
                 )
+                onDrawWithContent {
+                    drawContent()
+                    val x = sweep?.value ?: return@onDrawWithContent
+                    translate(left = w * x) {
+                        drawRect(band, topLeft = Offset(-w * .4f, 0f), size = Size(w * .8f, size.height))
+                    }
+                }
             },
     )
 }

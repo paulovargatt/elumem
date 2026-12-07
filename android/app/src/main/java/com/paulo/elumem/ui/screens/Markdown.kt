@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -51,7 +54,7 @@ fun inlineText(spans: List<MdInline>, base: Color = Lumen.Ink, onAgent: (String)
         is MdInline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = base)) { append(s.text) }
         is MdInline.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(s.text) }
         is MdInline.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.88.em, background = Lumen.Chip, color = Lumen.Ink)) {
-            append(" "); append(s.text); append(" ")
+            append(" "); append(s.text); append(" ")
         }
         is MdInline.Link -> withLink(
             LinkAnnotation.Url(s.url, TextLinkStyles(SpanStyle(color = Lumen.Accent, textDecoration = TextDecoration.Underline))),
@@ -62,17 +65,34 @@ fun inlineText(spans: List<MdInline>, base: Color = Lumen.Ink, onAgent: (String)
     }
 }
 
-/** The markdown blocks of a reply, in the conversation's type scale. */
+/**
+ * The markdown blocks of a reply. [style] is [Elumem.type.body] by default; the chat rows pass `reading` for the
+ * assistant's replies. Spacing follows the text ([mdGap]): paragraphs breathe, a heading sits closer to what it
+ * introduces than to what came before it.
+ */
 @Composable
 fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier, style: TextStyle = Elumem.type.body, color: Color = Lumen.Ink, onAgent: (String) -> Unit = {}) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (b in blocks) MdBlockView(b, style, color, onAgent)
+    Column(modifier) {
+        var prev: MdBlock? = null
+        for (b in blocks) {
+            val gap = mdGap(prev, b)
+            if (gap > 0.dp) Spacer(Modifier.height(gap))
+            MdBlockView(b, style, color, onAgent)
+            prev = b
+        }
     }
+}
+
+/** The space above [b] when it follows [prev] (null: [b] is the first block, no space). */
+internal fun mdGap(prev: MdBlock?, b: MdBlock): Dp = when {
+    prev == null -> 0.dp
+    b is MdBlock.Heading -> 18.dp
+    prev is MdBlock.Heading -> 8.dp
+    else -> 12.dp
 }
 
 @Composable
 private fun MdBlockView(b: MdBlock, style: TextStyle, color: Color, onAgent: (String) -> Unit) {
-    val t = Elumem.type
     when (b) {
         is MdBlock.Para -> Text(
             inlineText(b.lines.flatMapIndexed { i, l -> if (i == 0) l else listOf(MdInline.Text("\n")) + l }, color, onAgent),
@@ -85,7 +105,7 @@ private fun MdBlockView(b: MdBlock, style: TextStyle, color: Color, onAgent: (St
                 lineHeight = when (b.level) { 1 -> 28.sp; 2 -> 26.sp; else -> style.lineHeight },
                 fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.01).em,
             ),
-            color = color, modifier = Modifier.padding(top = 4.dp),
+            color = color,
         )
         is MdBlock.Code -> CodeCard(b.label, b.text.lines())
         MdBlock.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Lumen.Hairline))
@@ -93,15 +113,19 @@ private fun MdBlockView(b: MdBlock, style: TextStyle, color: Color, onAgent: (St
             Box(Modifier.width(3.dp).fillMaxHeight().clip(CircleShape).background(Lumen.AccentLine))
             MarkdownBlocks(b.blocks, Modifier.padding(start = 12.dp), style, Lumen.Ink2, onAgent)
         }
-        is MdBlock.Bullets -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            b.items.forEachIndexed { i, item ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (b.numbered) {
-                        Text("${i + 1}.", style = style.copy(fontWeight = FontWeight.Bold), color = Lumen.Accent, modifier = Modifier.widthIn(min = 16.dp))
-                    } else {
-                        Box(Modifier.padding(top = ((style.lineHeight.value - 6f) / 2f).dp).size(6.dp).background(Lumen.Accent, CircleShape))
+        is MdBlock.Bullets -> {
+            // The type scale centers text in its line box, so the dot goes on the middle of the first line.
+            val line = lineHeightDp(style)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                b.items.forEachIndexed { i, item ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (b.numbered) {
+                            Text("${i + 1}.", style = style.copy(fontWeight = FontWeight.Bold), color = Lumen.Accent, modifier = Modifier.widthIn(min = 16.dp))
+                        } else {
+                            Box(Modifier.padding(top = ((line - 6.dp) / 2).coerceAtLeast(0.dp)).size(6.dp).background(Lumen.Accent, CircleShape))
+                        }
+                        Text(inlineText(item, color, onAgent), style = style, color = color, modifier = Modifier.weight(1f))
                     }
-                    Text(inlineText(item, color, onAgent), style = style, color = color, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -111,14 +135,27 @@ private fun MdBlockView(b: MdBlock, style: TextStyle, color: Color, onAgent: (St
     }
 }
 
+/** The height of one line of [style] in dp, following the font scale. */
+@Composable
+private fun lineHeightDp(style: TextStyle): Dp {
+    val density = LocalDensity.current
+    return with(density) {
+        when {
+            style.lineHeight.isSp -> style.lineHeight.toDp()
+            style.fontSize.isSp -> style.fontSize.toDp() * 1.4f
+            else -> 22.dp
+        }
+    }
+}
+
 @Composable
 private fun CodeCard(label: String, lines: List<String>, first: Int? = null) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFEEF0F7))) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Lumen.Code)) {
         if (label.isNotBlank()) Text(label, style = Elumem.type.meta, color = Lumen.Muted, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)) {
             if (first != null) {
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 12.dp)) {
-                    lines.indices.forEach { Text("${first + it}", style = Elumem.type.mono, color = Lumen.Muted.copy(alpha = .7f)) }
+                    lines.indices.forEach { Text("${first + it}", style = Elumem.type.mono, color = Lumen.Muted.copy(alpha = .8f)) }
                 }
             }
             Text(lines.joinToString("\n"), style = Elumem.type.mono, color = Lumen.Ink, softWrap = false)
@@ -128,14 +165,14 @@ private fun CodeCard(label: String, lines: List<String>, first: Int? = null) {
 
 @Composable
 private fun DiffCard(file: String, hunks: List<List<DiffLine>>) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFEEF0F7))) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Lumen.Code)) {
         Text(file, style = Elumem.type.meta, color = Lumen.Ink2, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp))
         Column(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
             hunks.forEachIndexed { h, hunk ->
                 if (h > 0) Text("⋯", style = Elumem.type.mono, color = Lumen.Muted, modifier = Modifier.padding(horizontal = 12.dp))
                 for (l in hunk) {
-                    val bg = when (l.sign) { '+' -> Color(0x1F1F9D6A); '-' -> Color(0x1FD23A4E); else -> Color.Transparent }
-                    val fg = when (l.sign) { '+' -> Color(0xFF136B48); '-' -> Color(0xFF9C2233); else -> Lumen.Ink2 }
+                    val bg = when (l.sign) { '+' -> Lumen.DiffAddBg; '-' -> Lumen.DiffDelBg; else -> Color.Transparent }
+                    val fg = when (l.sign) { '+' -> Lumen.DiffAddInk; '-' -> Lumen.DiffDelInk; else -> Lumen.Ink2 }
                     Text("${l.sign} ${l.text}", style = Elumem.type.mono, color = fg, softWrap = false, modifier = Modifier.background(bg).padding(horizontal = 12.dp))
                 }
             }

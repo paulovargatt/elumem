@@ -11,6 +11,7 @@ import com.paulo.elumem.BuildConfig
 import com.paulo.elumem.capture.Recorder
 import com.paulo.elumem.push.Notifications
 import com.paulo.elumem.push.Push
+import com.paulo.elumem.push.Reminders
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -131,6 +132,8 @@ object Session {
         runCatching { Outbox.clear(ctx) }
         runCatching { Push.forget(ctx) }
         runCatching { Notifications.clearReplies(ctx) }
+        // nor do its reminders ring here: their alarms, their notifications, and what was kept of the list
+        runCatching { Reminders.clear(ctx) }
     }
 
     /** Tests only: forget the process-wide state (each Robolectric test has its own files). */

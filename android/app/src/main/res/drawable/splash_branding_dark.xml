@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the splash wordmark in Lumen.Dark.ink, for the dark splash (values-v31 Theme.Elumem.Splash.Dark) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="200dp" android:height="80dp"
+    android:viewportWidth="200" android:viewportHeight="80">
+  <group android:translateX="30" android:translateY="54" android:scaleX="0.19444" android:scaleY="0.19444">
+    <path android:pathData="M94.07 -19.44A52 52 0 1 1 103.87 -53.63L85.92 -52.37A34 34 0 1 0 79.51 -30.02ZM9 -60.5H102.93A52 52 0 0 1 103.8 -45.5H9ZM121 -146H139V-30H121ZM152 1A31 31 0 0 1 121 -30L139 -30A13 13 0 0 0 152 -17ZM151.99 -17H159V1H151.99ZM172 -100H190V-45H172ZM266 -45A47 47 0 0 1 172 -45L190 -45A29 29 0 0 0 248 -45ZM248 -100H266V0H248ZM290 -100H308V0H290ZM290 -62A40 40 0 0 1 370 -62L352 -62A22 22 0 0 0 308 -62ZM352 -62H370V0H352ZM352 -62A40 40 0 0 1 432 -62L414 -62A22 22 0 0 0 370 -62ZM414 -62H432V0H414ZM547.07 -19.44A52 52 0 1 1 556.87 -53.63L538.92 -52.37A34 34 0 1 0 532.51 -30.02ZM462 -60.5H555.93A52 52 0 0 1 556.8 -45.5H462ZM578 -100H596V0H578ZM578 -62A40 40 0 0 1 658 -62L640 -62A22 22 0 0 0 596 -62ZM640 -62H658V0H640ZM640 -62A40 40 0 0 1 720 -62L702 -62A22 22 0 0 0 658 -62ZM702 -62H720V0H702Z" android:fillColor="#FFE7E9F1"/>
+  </group>
+</vector>

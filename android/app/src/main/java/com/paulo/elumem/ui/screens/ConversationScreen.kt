@@ -1,16 +1,21 @@
 package com.paulo.elumem.ui.screens
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,10 +28,12 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -44,7 +51,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -62,6 +71,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -71,29 +81,44 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -110,6 +135,7 @@ import com.paulo.elumem.ui.SharedKeys
 import com.paulo.elumem.ui.brand.ElumemMark
 import com.paulo.elumem.ui.brand.MarkState
 import com.paulo.elumem.ui.components.EmptyState
+import com.paulo.elumem.ui.components.LampButton
 import com.paulo.elumem.ui.components.LumenIcon
 import com.paulo.elumem.ui.components.LumenIcons
 import com.paulo.elumem.ui.components.PulseDot
@@ -125,7 +151,11 @@ import com.paulo.elumem.ui.components.glassChip
 import com.paulo.elumem.ui.components.pressScale
 import com.paulo.elumem.ui.sharedHero
 import com.paulo.elumem.ui.theme.Elumem
+import com.paulo.elumem.ui.theme.LocalThemeReveal
 import com.paulo.elumem.ui.theme.Lumen
+import com.paulo.elumem.ui.theme.Motion
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.max
@@ -199,22 +229,33 @@ fun ConversationScreen(
         return
     }
 
+    // the image viewer belongs to the screen, not to its row: streaming can push the row out of the list
+    var image by remember { mutableStateOf<Pair<Any, String?>?>(null) }
+    val openImage = remember { { m: Any, d: String? -> image = m to d } }
+
     Box(modifier.fillMaxSize().background(Lumen.Ground)) {
-        AnimatedContent(
-            ui.agentPage,
-            transitionSpec = {
-                if (targetState != null) (slideInHorizontally { it / 3 } + fadeIn()) togetherWith fadeOut()
-                else fadeIn() togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
-            },
-            contentKey = { it?.name },
-            label = "agent",
-        ) { page ->
-            val topPad = barBottom + 16.dp + if (showQuota && page == null) 52.dp else 0.dp
-            val bottomPad = with(density) { composerH.toDp() } + bottomInset + 32.dp
-            if (page == null) {
-                Messages(ui, actions, listState, PaddingValues(start = 16.dp, end = 16.dp, top = topPad, bottom = bottomPad), barBottom, today)
-            } else {
-                AgentPage(page, actions, PaddingValues(start = 16.dp, end = 16.dp, top = topPad, bottom = bottomPad), barBottom, today)
+        CompositionLocalProvider(LocalImageOpener provides openImage) {
+            AnimatedContent(
+                ui.agentPage,
+                transitionSpec = {
+                    if (targetState != null) (slideInHorizontally { it / 3 } + fadeIn()) togetherWith fadeOut()
+                    else fadeIn() togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
+                },
+                contentKey = { it?.name },
+                label = "agent",
+            ) { page ->
+                val topPad = barBottom + 16.dp + if (showQuota && page == null) 52.dp else 0.dp
+                val bottomPad = with(density) { composerH.toDp() } + bottomInset + 32.dp
+                // the list scrolls full width; on wide windows its content stays a readable column in the middle
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val side = readingSide(maxWidth)
+                    val pad = PaddingValues(start = side, end = side, top = topPad, bottom = bottomPad)
+                    if (page == null) {
+                        Messages(ui, actions, listState, pad, barBottom, today)
+                    } else {
+                        AgentPage(page, actions, pad, barBottom, today)
+                    }
+                }
             }
         }
 
@@ -226,19 +267,24 @@ fun ConversationScreen(
             modifier = Modifier.padding(top = barBottom + 8.dp, start = 20.dp, end = 20.dp),
         ) { if (app != null) QuotaBanner(app) }
 
+        // the toast keeps its last text while it slides away (toast is already null during the exit)
+        val lastToast = remember { arrayOf("") }
+        if (toast != null) lastToast[0] = toast
+        // a captured String, not the array: a new text must re-create the content lambda (strong skipping)
+        val toastText = lastToast[0]
         AnimatedVisibility(
             toast != null, enter = fadeIn() + slideInVertically { -it }, exit = fadeOut() + slideOutVertically { -it },
             modifier = Modifier.align(Alignment.TopCenter).padding(top = barBottom + 8.dp, start = 24.dp, end = 24.dp),
         ) {
             Text(
-                toast.orEmpty(), style = Elumem.type.caption, color = Lumen.Ink,
+                toastText, style = Elumem.type.caption, color = Lumen.Ink,
                 modifier = Modifier.glassChip(RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
 
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = bottomInset)
+            Modifier.align(Alignment.BottomCenter).widthIn(max = READING_MAX + 32.dp).fillMaxWidth().padding(bottom = bottomInset)
                 .onSizeChanged { composerH = it.height },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -246,21 +292,208 @@ fun ConversationScreen(
             Composer(composer, ui.busy, actions, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
         }
         BackHandler(ui.agentPage != null) { actions.openAgent(null) }
+        image?.let { (m, d) -> ImageViewer(m, d, onDismiss = { image = null }) }
     }
 }
 
+/** Widest the conversation column gets (tablets, landscape): about 70 characters of reading text. */
+private val READING_MAX = 680.dp
+
+/** Side padding that keeps the conversation a readable column on wide windows; phones keep 16 dp. */
+private fun readingSide(width: Dp): Dp = maxOf(16.dp, (width - READING_MAX) / 2)
+
+private const val TYPING = "typing"
+
+/** A committed row replacing a live or pending one that left within this window appears in place. */
+private const val CONTINUITY_MS = 4000L
+
+/** A cue its row did not claim within this window is dropped: the row was off screen when it arrived. */
+private const val CUE_TTL_MS = 700L
+
+private fun now(): Long = SystemClock.uptimeMillis()
+
+/**
+ * Rows from the other side the person reads (what the "new messages" badge counts): not their own messages (the
+ * server's echo of what they just sent, or sent from the web), tools, thoughts, separators or live text.
+ */
+private fun ChatItem.incoming() = this is ChatItem.Assistant || this is ChatItem.AgentReport || this is ChatItem.Note
+
+/** How a row that just arrived comes in: rising from the composer, fading up, or in place (it replaced itself). */
+private enum class Entrance { Rise, Fade, Still }
+
+/** One row's entrance: its kind, its delay in a cascade, and when it was decided. */
+private class Cue(val kind: Entrance, val delayMs: Int, val at: Long)
+
+/**
+ * Which rows ARRIVED (new in the data) while the conversation was on screen, as opposed to rows only now being
+ * composed (the first load, scrolled into view, a lamp flip, back from an agent page): only arrivals animate in.
+ * A live reply committed to the log, or a pending message echoed by the server, changes key but is the same row
+ * on screen, so it appears in place. Plain fields, not state: each row reads its cue once, when first composed.
+ */
+private class Arrivals {
+    private var known = HashSet<String>()
+    private var next = HashSet<String>()
+    private var seeded = false
+    private val live = ArrayList<String>()
+    private val pending = ArrayList<String>()
+    private val cues = HashMap<String, Cue>()
+    private var liveGone = 0
+    private var liveGoneAt = 0L
+    private var pendingGone = 0
+    private var pendingGoneAt = 0L
+
+    /** Takes in the new rows (oldest first). True when the person's own new message just arrived at the newest end. */
+    fun update(items: List<ChatItem>, typing: Boolean, ready: Boolean, now: Long): Boolean {
+        if (!ready) return false
+        next.clear()
+        for (item in items) next.add(item.key)
+        if (typing) next.add(TYPING)
+        if (!seeded) {
+            seeded = true
+            keep(items)
+            return false
+        }
+        val goneLive = live.count { it !in next }
+        if (goneLive > 0) { liveGone += goneLive; liveGoneAt = now } else if (now - liveGoneAt > CONTINUITY_MS) liveGone = 0
+        val gonePending = pending.count { it !in next }
+        if (gonePending > 0) { pendingGone += gonePending; pendingGoneAt = now } else if (now - pendingGoneAt > CONTINUITY_MS) pendingGone = 0
+        cues.entries.removeAll { now - it.value.at > CUE_TTL_MS }
+
+        var sent = false
+        var order = 0
+        for (i in items.indices) {
+            val item = items[i]
+            if (item.key in known) continue
+            val kind = when (item) {
+                is ChatItem.Pending -> { sent = true; Entrance.Rise }
+                is ChatItem.User, is ChatItem.Voice -> when {
+                    pendingGone > 0 -> { pendingGone--; Entrance.Still }
+                    item.depth > 0 -> Entrance.Fade
+                    else -> { if (i == items.lastIndex) sent = true; Entrance.Rise }
+                }
+                is ChatItem.Assistant, is ChatItem.Thought, is ChatItem.Tool ->
+                    if (liveGone > 0) { liveGone--; Entrance.Still } else Entrance.Fade
+                else -> Entrance.Fade
+            }
+            val wait = if (kind == Entrance.Still) 0 else min(order++, Motion.STAGGER_MAX) * Motion.STAGGER_MS
+            cues[item.key] = Cue(kind, wait, now)
+        }
+        if (typing && TYPING !in known) cues[TYPING] = Cue(Entrance.Fade, 0, now)
+        keep(items)
+        return sent
+    }
+
+    /** The entrance of the row [key], once (null: it was already there, or arrived too long ago). */
+    fun take(key: String, now: Long): Cue? {
+        val c = cues.remove(key) ?: return null
+        return if (now - c.at <= CUE_TTL_MS) c else null
+    }
+
+    private fun keep(items: List<ChatItem>) {
+        val t = known
+        known = next
+        next = t
+        live.clear()
+        pending.clear()
+        for (item in items) when (item) {
+            is ChatItem.Streaming -> live.add(item.key)
+            is ChatItem.Pending -> pending.add(item.key)
+            else -> Unit
+        }
+    }
+}
+
+/** When a streamed reply finished (for the completion tick): -1 = nothing to confirm. */
+private class Tick {
+    var live = false
+    var dueAt = -1L
+}
+
+/**
+ * Placement springs for every row. A row with an entrance (or one that replaced itself) skips the list's own
+ * fade-in; live rows leave without fading, so a committed reply takes their place without a cross-fade. While the
+ * lamp's reveal runs ([revealing]) rows do not slide: the dark type re-wraps long replies, and their neighbours must
+ * not spring into place inside the growing circle.
+ */
+private fun LazyItemScope.rowPlacement(cue: Cue?, live: Boolean, revealing: Boolean): Modifier {
+    val fade = spring<Float>(stiffness = Spring.StiffnessMediumLow)
+    val place = if (revealing) null else spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold)
+    return Modifier.animateItem(fadeInSpec = if (cue != null) null else fade, placementSpec = place, fadeOutSpec = if (live) null else fade)
+}
+
+/**
+ * Plays a row's entrance once, in the draw phase only. The person's own message rises from the composer and
+ * settles with a small overshoot (growing from its bottom-end corner, where the send button is); the AI's side
+ * fades up a little.
+ */
 @Composable
-private fun Messages(ui: ChatUi, actions: ConversationActions, list: LazyListState, pad: PaddingValues, barBottom: androidx.compose.ui.unit.Dp, today: LocalDate) {
+private fun Modifier.arrival(cue: Cue): Modifier {
+    if (cue.kind == Entrance.Still) return this
+    val p = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (cue.delayMs > 0) delay(cue.delayMs.toLong())
+        p.animateTo(1f, if (cue.kind == Entrance.Rise) Motion.lively() else Motion.gentle())
+    }
+    val mine = cue.kind == Entrance.Rise
+    val rise = with(LocalDensity.current) { (if (mine) 28.dp else 12.dp).toPx() }
+    return graphicsLayer {
+        val v = p.value
+        translationY = (1f - v) * rise
+        alpha = (v * 1.5f).coerceIn(0f, 1f)
+        if (mine) {
+            val s = .94f + .06f * v
+            scaleX = s
+            scaleY = s
+            transformOrigin = TransformOrigin(1f, 1f)
+        }
+    }
+}
+
+/** Brings the newest row into view without animating through hundreds of rows on the way. */
+private suspend fun LazyListState.glideToLatest(reduced: Boolean) {
+    if (reduced) {
+        scrollToItem(0)
+        return
+    }
+    if (firstVisibleItemIndex > 12) scrollToItem(6)
+    animateScrollToItem(0)
+}
+
+@Composable
+private fun Messages(ui: ChatUi, actions: ConversationActions, list: LazyListState, pad: PaddingValues, barBottom: Dp, today: LocalDate) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
+    val reduced = Elumem.reducedMotion
     val scope = rememberCoroutineScope()
     val rows = remember(ui.items, ui.wait) { ui.items.asReversed() }
     val showTyping = ui.wait != null && ui.items.none { it is ChatItem.Streaming }
 
-    // keep the newest in view while the person is at the bottom
+    val arrivals = remember { Arrivals() }
+    val ready = !ui.loading || ui.items.isNotEmpty()
+    val sent = remember(ui.items, showTyping, ready) { arrivals.update(ui.items, showTyping, ready, now()) }
+
+    // keep the newest in view while the person is at the bottom; after they send, bring it into view from anywhere
     val newest = rows.firstOrNull()?.key
     LaunchedEffect(newest, showTyping) {
-        if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0)
+        // its own scope: the typing row showing up a moment later must not cancel the glide halfway
+        if (sent) scope.launch { list.glideToLatest(reduced) }
+        else if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0)
+    }
+
+    // one soft tick when a streamed reply has finished and is there to read (never while it streams)
+    val tick = remember { Tick() }
+    LaunchedEffect(ui.items, ui.busy) {
+        val live = ui.items.any { it is ChatItem.Streaming && it.kind == "unii" }
+        val t = now()
+        if (tick.live && !live) tick.dueAt = t
+        tick.live = live
+        if (live || tick.dueAt < 0 || ui.busy) return@LaunchedEffect
+        if (ui.items.lastOrNull() is ChatItem.Assistant) {
+            tick.dueAt = -1
+            if (list.firstVisibleItemIndex <= 1) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+        } else if (t - tick.dueAt > CONTINUITY_MS * 2) {
+            tick.dueAt = -1
+        }
     }
 
     if (ui.loading && ui.items.isEmpty()) {
@@ -312,6 +545,10 @@ private fun Messages(ui: ChatUi, actions: ConversationActions, list: LazyListSta
         }
     }
 
+    // read the pull only where it is drawn: composition only learns whether the chip shows at all
+    val pulling by remember { derivedStateOf { pull.value > 0f } }
+    // true in the same frame the lamp flips the mode (the reveal sets its frame and the mode together)
+    val revealing = LocalThemeReveal.current?.running == true
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = list,
@@ -323,7 +560,11 @@ private fun Messages(ui: ChatUi, actions: ConversationActions, list: LazyListSta
                 .graphicsLayer { translationY = pull.value * 0.6f }
                 .fadeTop(with(density) { barBottom.toPx() - 4.dp.toPx() }, with(density) { barBottom.toPx() + 14.dp.toPx() }),
         ) {
-            if (showTyping) item(key = "typing") { TypingRow(ui.wait.orEmpty(), Modifier.animateItem().padding(top = 8.dp)) }
+            if (showTyping) item(key = TYPING, contentType = TYPING) {
+                val cue = remember { if (reduced) null else arrivals.take(TYPING, now()) }
+                val enter = if (cue != null) Modifier.arrival(cue) else Modifier
+                TypingRow(ui.wait.orEmpty(), rowPlacement(cue, live = false, revealing = revealing).then(enter).padding(top = 8.dp))
+            }
             itemsIndexed(rows, key = { _, it -> it.key }, contentType = { _, it -> it::class }) { i, item ->
                 val older = rows.getOrNull(i + 1)
                 val gap = when {
@@ -331,20 +572,42 @@ private fun Messages(ui: ChatUi, actions: ConversationActions, list: LazyListSta
                     older.isAiSide() && item.isAiSide() -> 8.dp
                     else -> 16.dp
                 }
-                ChatRow(item, actions, Modifier.animateItem().padding(top = gap), today)
+                val cue = remember { if (reduced) null else arrivals.take(item.key, now()) }
+                val enter = if (cue != null) Modifier.arrival(cue) else Modifier
+                ChatRow(item, actions, rowPlacement(cue, live = item is ChatItem.Streaming, revealing = revealing).then(enter).padding(top = gap), today)
             }
         }
-        if (pull.value > 0f && target != null) {
-            Row(
-                Modifier.align(Alignment.TopCenter).padding(top = barBottom + 8.dp)
-                    .graphicsLayer { alpha = min(1f, pull.value / threshold); translationY = pull.value * 0.3f }
-                    .glassChip(CircleShape).padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ElumemMark(if (armed) MarkState.Thinking else MarkState.Idle, 24.dp)
-                Text(stringResource(if (armed) R.string.chat_release_older else R.string.chat_pull_older), style = Elumem.type.meta, color = Lumen.Ink2)
-            }
+        if (pulling && target != null) {
+            PullChip({ pull.value }, threshold, armed, Modifier.align(Alignment.TopCenter).padding(top = barBottom + 8.dp))
         }
+    }
+}
+
+/**
+ * "Puxe para abrir mais antigas": follows the pull on a spring (so it trails the finger a touch, alive rather
+ * than glued) and swells a little once letting go would open the block.
+ */
+@Composable
+private fun PullChip(pull: () -> Float, threshold: Float, armed: Boolean, modifier: Modifier) {
+    val reduced = Elumem.reducedMotion
+    val follow = remember { Animatable(pull() * 0.3f) }
+    LaunchedEffect(reduced) {
+        snapshotFlow { pull() * 0.3f }.collectLatest { y -> if (reduced) follow.snapTo(y) else follow.animateTo(y, Motion.lively()) }
+    }
+    val swell by animateFloatAsState(if (armed && !reduced) 1.06f else 1f, Motion.lively(), label = "armed")
+    Row(
+        modifier
+            .graphicsLayer {
+                alpha = min(1f, pull() / threshold)
+                translationY = follow.value
+                scaleX = swell
+                scaleY = swell
+            }
+            .glassChip(CircleShape).padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ElumemMark(if (armed) MarkState.Thinking else MarkState.Idle, 24.dp)
+        Text(stringResource(if (armed) R.string.chat_release_older else R.string.chat_pull_older), style = Elumem.type.meta, color = Lumen.Ink2)
     }
 }
 
@@ -390,6 +653,7 @@ private fun TopBar(ui: ChatUi, recording: Boolean, rec: RecState, actions: Conve
                 }
             }
         }
+        LampButton()
         RoundButton(LumenIcons.Layers, stringResource(R.string.cd_memory), actions::memory)
         RoundButton(
             LumenIcons.Waveform, stringResource(R.string.cd_record), actions::record,
@@ -416,10 +680,51 @@ private fun QuotaBanner(app: AppInfo) {
     }
 }
 
+/**
+ * Counts incoming rows that arrive at the newest end: walks back from the end until a row it already knew, so
+ * blocks opening at the oldest end, or a live reply being committed, are not counted as new.
+ */
+private class Unseen {
+    private var known = HashSet<String>()
+    private var next = HashSet<String>()
+    private var size = 0
+    private var tail: String? = null
+
+    fun fresh(items: List<ChatItem>): Int {
+        val last = items.lastOrNull()?.key
+        if (items.size == size && last == tail) return 0 // a streamed token: same rows
+        var n = 0
+        if (size > 0) {
+            for (i in items.indices.reversed()) {
+                val item = items[i]
+                if (item.key in known) break
+                if (item.incoming()) n++
+            }
+        }
+        next.clear()
+        for (item in items) next.add(item.key)
+        val t = known
+        known = next
+        next = t
+        size = items.size
+        tail = last
+        return n
+    }
+}
+
 @Composable
 private fun Floaters(ui: ChatUi, rec: RecState, list: LazyListState, askNotifications: Boolean, actions: ConversationActions) {
     val scope = rememberCoroutineScope()
+    val reduced = Elumem.reducedMotion
     val away by remember { derivedStateOf { list.firstVisibleItemIndex > 2 } }
+    // what arrived while the person was reading further up (cleared when they are back at the bottom)
+    val counter = remember { Unseen() }
+    var unseen by remember { mutableIntStateOf(0) }
+    LaunchedEffect(ui.items) {
+        val n = counter.fresh(ui.items)
+        if (n > 0 && away) unseen += n
+    }
+    LaunchedEffect(away) { if (!away) unseen = 0 }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AnimatedVisibility(askNotifications, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             NotificationPrime(actions)
@@ -444,15 +749,67 @@ private fun Floaters(ui: ChatUi, rec: RecState, list: LazyListState, askNotifica
                     RecordingPill(rec, actions::openRecording)
                 }
             }
-            JumpToLatest(away, Modifier.align(Alignment.BottomEnd)) { scope.launch { list.animateScrollToItem(0) } }
+            // it floats over the list's slack: coming or going must not resize the list's bottom padding (every row would jump)
+            JumpToLatest(away, unseen, Modifier.align(Alignment.BottomEnd).floating()) { scope.launch { list.glideToLatest(reduced) } }
         }
     }
 }
 
+/** Lays out at zero height and draws upward from its bottom edge, so it never changes the height measured around it. */
+private fun Modifier.floating(): Modifier = layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    layout(p.width, 0) { p.place(0, -p.height) }
+}
+
+/** The round "go to the newest" button, with an accent badge counting what arrived meanwhile. */
 @Composable
-private fun JumpToLatest(visible: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun JumpToLatest(visible: Boolean, unseen: Int, modifier: Modifier, onClick: () -> Unit) {
+    val reduced = Elumem.reducedMotion
+    val res = LocalContext.current.resources
+    // the badge keeps showing its last count while it shrinks away
+    val last = remember { IntArray(1) { 1 } }
+    if (unseen > 0) last[0] = unseen
+    val shown = if (unseen > 0) unseen else last[0]
+    val jump = stringResource(R.string.chat_jump_latest)
+    val label = if (unseen > 0) jump + ", " + res.getQuantityString(R.plurals.chat_unseen, unseen, unseen) else jump
     AnimatedVisibility(visible, modifier, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
-        RoundButton(LumenIcons.ArrowDown, stringResource(R.string.chat_jump_latest), onClick, style = RoundStyle.Glass, size = 44.dp, iconSize = 20.dp)
+        Box {
+            RoundButton(
+                LumenIcons.ArrowDown, label, onClick,
+                style = RoundStyle.Glass, size = 44.dp, iconSize = 20.dp, haptic = HapticFeedbackType.ContextClick,
+            )
+            AnimatedVisibility(
+                unseen > 0,
+                Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp),
+                enter = fadeIn() + scaleIn(Motion.lively()),
+                exit = fadeOut() + scaleOut(targetScale = .6f),
+            ) {
+                Box(
+                    Modifier.heightIn(min = 20.dp).widthIn(min = 20.dp).clip(CircleShape)
+                        .background(Lumen.Accent).border(1.5.dp, Lumen.Ground, CircleShape)
+                        .padding(horizontal = 6.dp).clearAndSetSemantics {},
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedContent(
+                        shown,
+                        transitionSpec = {
+                            val up = targetState > initialState
+                            val roll: ContentTransform = if (reduced) {
+                                fadeIn() togetherWith fadeOut()
+                            } else {
+                                // an odometer: a higher count rolls in from below
+                                (slideInVertically(Motion.snappy()) { if (up) it else -it } + fadeIn()) togetherWith
+                                    (slideOutVertically(Motion.snappy()) { if (up) -it else it } + fadeOut())
+                            }
+                            roll using SizeTransform(clip = true)
+                        },
+                        label = "unseen",
+                    ) { n ->
+                        Text(if (n > 99) "99+" else n.toString(), style = Elumem.type.meta, color = Lumen.OnAccent, maxLines = 1)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -512,9 +869,17 @@ private fun Composer(state: TextFieldState, busy: Boolean, actions: Conversation
         picked.forEach { if (it !in images) images += it }
     }
     val hasText = state.text.isNotBlank()
+    // right after sending, busy only turns true one round trip later: hold the busy look meanwhile, so the button
+    // goes straight from send to stop instead of flashing the microphone in between
+    var justSent by remember { mutableStateOf(false) }
+    LaunchedEffect(justSent, busy) {
+        if (!justSent) return@LaunchedEffect
+        if (!busy) delay(1500)
+        justSent = false
+    }
     val mode = when {
         hasText || images.isNotEmpty() -> ComposerMode.Send
-        busy -> ComposerMode.Stop
+        busy || justSent -> ComposerMode.Stop
         else -> ComposerMode.Mic
     }
     fun send() {
@@ -522,12 +887,36 @@ private fun Composer(state: TextFieldState, busy: Boolean, actions: Conversation
         if (text.isEmpty() && images.isEmpty()) return
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         actions.send(text, images.toList())
+        justSent = true
         state.clearText()
         images.clear()
     }
     val fieldLabel = stringResource(R.string.cd_message_field)
+    val reduced = Elumem.reducedMotion
+    val density = LocalDensity.current
+    // writing: the glass edge warms toward the accent and the composer lifts a hair off the conversation
+    var focused by remember { mutableStateOf(false) }
+    // a fraction, not a color: the edge's color is read where it is drawn, so a lamp flip never springs between the
+    // two palettes and focusing only redraws the edge (no recomposition of the composer per frame)
+    val edge by animateFloatAsState(if (focused) 1f else 0f, if (reduced) tween(0) else Motion.gentle(), label = "edge")
+    val lift by animateFloatAsState(if (focused && !reduced) 1f else 0f, Motion.gentle(), label = "lift")
+    val liftPx = with(density) { 2.dp.toPx() }
+    val shape = RoundedCornerShape(32.dp)
     Column(
-        modifier.fillMaxWidth().glass(RoundedCornerShape(32.dp)).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
+        modifier.graphicsLayer { translationY = -lift * liftPx }
+            .fillMaxWidth().glass(shape)
+            .drawWithCache {
+                // drawn inside the bounds, like border(): the outline is inset by half the stroke
+                val w = 1.dp.toPx()
+                val outline = shape.createOutline(Size(size.width - w, size.height - w), layoutDirection, this)
+                val stroke = Stroke(w)
+                onDrawWithContent {
+                    drawContent()
+                    val a = edge * (if (Elumem.dark) .55f else .36f)
+                    if (a > 0f) translate(w / 2f, w / 2f) { drawOutline(outline, Lumen.Accent.copy(alpha = a), style = stroke) }
+                }
+            }
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         AnimatedVisibility(images.isNotEmpty(), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
@@ -556,7 +945,8 @@ private fun Composer(state: TextFieldState, busy: Boolean, actions: Conversation
                 textStyle = Elumem.type.body.copy(color = Lumen.Ink),
                 cursorBrush = SolidColor(Lumen.Accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.weight(1f).heightIn(min = 56.dp).semantics { contentDescription = fieldLabel },
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp).onFocusChanged { focused = it.isFocused }
+                    .semantics { contentDescription = fieldLabel },
                 decorator = { inner ->
                     Box(Modifier.heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 16.dp), contentAlignment = Alignment.CenterStart) {
                         if (state.text.isEmpty()) Text(stringResource(R.string.chat_hint), style = Elumem.type.body, color = Lumen.Muted, maxLines = 1)
@@ -566,7 +956,17 @@ private fun Composer(state: TextFieldState, busy: Boolean, actions: Conversation
             )
             AnimatedContent(
                 mode,
-                transitionSpec = { (scaleIn(initialScale = .6f, animationSpec = spring(Spring.DampingRatioMediumBouncy)) + fadeIn()) togetherWith (scaleOut(targetScale = .6f) + fadeOut()) using SizeTransform(clip = false) },
+                transitionSpec = {
+                    val arrive = scaleIn(initialScale = .6f, animationSpec = spring(Spring.DampingRatioMediumBouncy)) + fadeIn()
+                    val swap: ContentTransform = when {
+                        reduced -> fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+                        // the arrow leaves upward, as if it carried the message off
+                        initialState == ComposerMode.Send && targetState != ComposerMode.Send ->
+                            arrive togetherWith (slideOutVertically(tween(240, easing = Motion.EmphasizedAccelerate)) { -it } + fadeOut(tween(200)))
+                        else -> arrive togetherWith (scaleOut(targetScale = .6f) + fadeOut())
+                    }
+                    swap using SizeTransform(clip = false)
+                },
                 label = "action",
             ) { m ->
                 when (m) {
@@ -574,9 +974,10 @@ private fun Composer(state: TextFieldState, busy: Boolean, actions: Conversation
                         OrbButton(LumenIcons.Mic, stringResource(R.string.cd_mic), actions::record)
                     }
                     ComposerMode.Send -> OrbButton(LumenIcons.ArrowUp, stringResource(R.string.cd_send), ::send, iconSize = 26.dp, haptic = false)
+                    // a plain click under the finger: stopping is a choice, not a failure (Reject would say so)
                     ComposerMode.Stop -> RoundButton(
                         LumenIcons.Stop, stringResource(R.string.cd_stop), actions::stop,
-                        style = RoundStyle.Chip, size = 56.dp, iconSize = 22.dp,
+                        style = RoundStyle.Chip, size = 56.dp, iconSize = 22.dp, haptic = HapticFeedbackType.ContextClick,
                     )
                 }
             }
@@ -590,12 +991,12 @@ private fun Composer(state: TextFieldState, busy: Boolean, actions: Conversation
 
 /** The 56 dp lit sphere button (microphone, send). */
 @Composable
-private fun OrbButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, iconSize: androidx.compose.ui.unit.Dp = 28.dp, haptic: Boolean = true) {
+private fun OrbButton(icon: ImageVector, label: String, onClick: () -> Unit, iconSize: Dp = 28.dp, haptic: Boolean = true) {
     val source = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     Box(
         Modifier.size(56.dp).pressScale(source, 0.9f).accentOrb().clip(CircleShape)
-            .clickable(source, ripple(color = androidx.compose.ui.graphics.Color.White), role = Role.Button) {
+            .clickable(source, ripple(color = Color.White), role = Role.Button) {
                 if (haptic) haptics.performHapticFeedback(HapticFeedbackType.ContextClick); onClick()
             }
             .semantics { contentDescription = label },
@@ -604,7 +1005,7 @@ private fun OrbButton(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 }
 
 @Composable
-private fun AgentPage(page: AgentPageUi, actions: ConversationActions, pad: PaddingValues, barBottom: androidx.compose.ui.unit.Dp, today: LocalDate) {
+private fun AgentPage(page: AgentPageUi, actions: ConversationActions, pad: PaddingValues, barBottom: Dp, today: LocalDate) {
     val density = LocalDensity.current
     val rows = remember(page.items) { page.items.asReversed() }
     Box(Modifier.fillMaxSize()) {

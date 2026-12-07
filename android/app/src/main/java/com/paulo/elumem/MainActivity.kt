@@ -15,6 +15,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.paulo.elumem.push.Notifications
 import com.paulo.elumem.ui.ElumemRoot
 import com.paulo.elumem.ui.theme.ElumemTheme
+import com.paulo.elumem.ui.theme.LumenMode
+import com.paulo.elumem.ui.theme.ThemeRevealHost
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -24,10 +26,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-        )
+        // bar icons follow the lamp, not the system (ElumemTheme keeps them in step when it is switched)
+        val clear = android.graphics.Color.TRANSPARENT
+        val bars = if (LumenMode.dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
         // exit: a 240 ms fade of the icon and the background (brand-spec §8); the app's mark is already in place
         splash.setOnExitAnimationListener { provider ->
@@ -45,7 +47,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (savedInstanceState == null) route(intent)
-        setContent { ElumemTheme { ElumemRoot(openChat) } }
+        setContent { ElumemTheme { ThemeRevealHost { ElumemRoot(openChat) } } }
     }
 
     override fun onNewIntent(intent: Intent) {

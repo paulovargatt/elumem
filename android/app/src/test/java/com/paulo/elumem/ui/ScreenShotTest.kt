@@ -40,6 +40,8 @@ import com.paulo.elumem.ui.screens.SettingsActions
 import com.paulo.elumem.ui.screens.SettingsContent
 import com.paulo.elumem.ui.screens.SignInScreen
 import com.paulo.elumem.ui.theme.Lumen
+import com.paulo.elumem.ui.theme.LumenMode
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -202,6 +204,81 @@ class ScreenShotTest {
     }
 
     @Test fun ajustes() = rule.shoot("B-Ajustes") {
+        phone {
+            Box(Modifier.fillMaxSize().background(Lumen.Shadow.copy(alpha = .32f)), contentAlignment = Alignment.BottomCenter) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(Lumen.Ground).padding(top = 24.dp)) {
+                    SettingsContent(
+                        Account("7", "ana", "Ana Souza", admin = true), AppInfo("server", true, 64, false), notificationsOn = true,
+                        server = "https://elumem.exemplo.com.br", version = "0.1.0", actions = object : SettingsActions {},
+                    )
+                }
+            }
+        }
+    }
+
+    // the lamp's dark mode: the same screens on "B · Noite" (LumenMode is global, so every test puts it back)
+    @After fun light() = LumenMode.force(false)
+
+    private fun night(name: String, t: Float = 1.3f, content: @Composable () -> Unit) {
+        LumenMode.force(true)
+        rule.shoot(name, t, content)
+    }
+
+    @Test fun conversaEscura() = night("N-Conversa") {
+        phone { ConversationScreen(chat, object : ConversationActions {}, today = today) }
+    }
+
+    @Test fun conversaEstadosEscura() = night("N-Conversa-estados") {
+        val ui = chat.copy(
+            busy = false,
+            items = chat.items.take(6) + listOf(
+                ChatItem.Pending(PendingItem("p1", "text", "Me lembra de ligar para a Ipê amanhã às 9h", at(6, 10, 40), null)),
+                ChatItem.Pending(PendingItem("p2", "text", "Manda o resumo da semana para a Bruna", at(6, 10, 41), "O servidor recusou esta mensagem.")),
+            ),
+        )
+        phone { ConversationScreen(ui, object : ConversationActions {}, today = today, app = AppInfo("server", true, 86, false), askNotifications = true) }
+    }
+
+    @Test fun conversaCodigoEscura() = night("N-Conversa-codigo") {
+        val ui = chat.copy(
+            busy = false,
+            items = listOf(
+                ChatItem.Day("Hoje", today),
+                ChatItem.User(1, "Como ficou a tabela de comissões?", emptyList(), at(6, 9, 0)),
+                ChatItem.Assistant(
+                    2,
+                    Md.parse(
+                        "## Comissões de dezembro\n\nA regra nova vale a partir do dia 1º. Em resumo:\n\n" +
+                            "| Faixa | Comissão |\n| --- | --- |\n| até R\$ 50 mil | 3% |\n| acima | 4,5% |\n\n" +
+                            "> A Bruna entra na faixa de cima a partir de janeiro.\n\n" +
+                            "```\ncomissao = venda * (venda > 50000 ? 0.045 : 0.03)\n```\n\n1. Conferir o DRE\n2. Avisar a equipe",
+                    ),
+                    at(6, 9, 1),
+                ),
+            ),
+        )
+        phone { ConversationScreen(ui, object : ConversationActions {}, today = today) }
+    }
+
+    @Test fun entrarEscuro() = night("N-Entrar") {
+        phone { SignInScreen(initialCode = "K7P29XQM", redeem = { Redeem.Fail("") }) }
+    }
+
+    @Test fun gravandoEscuro() = night("N-Gravando", t = 0.9f) {
+        phone {
+            RecordingScreen(
+                RecState("r1", RecStatus.Recording, 768_000, 0.62f, List(64) { i -> 0.35f + 0.6f * ((i * 37) % 11) / 10f }, 12),
+                object : RecordingActions {},
+                transcript = VoiceProgress("…se o Rafael entrar com os 30%, a gente abre Pinheiros em março sem empréstimo.", 12, null, null),
+            )
+        }
+    }
+
+    @Test fun memoriaEscura() = night("N-Memoria") {
+        phone { MemoryScreen(memory, object : MemoryActions {}, today = today) }
+    }
+
+    @Test fun ajustesEscuro() = night("N-Ajustes") {
         phone {
             Box(Modifier.fillMaxSize().background(Lumen.Shadow.copy(alpha = .32f)), contentAlignment = Alignment.BottomCenter) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(Lumen.Ground).padding(top = 24.dp)) {

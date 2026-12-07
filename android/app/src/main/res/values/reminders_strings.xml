@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- a reminder's notification -->
+    <string name="reminder_title">Lembrete</string>
+    <string name="reminder_done">Feito</string>
+    <string name="reminder_snooze">Adiar 1h</string>
+
+    <!-- Ajustes -->
+    <string name="settings_reminders">Lembretes</string>
+    <string name="settings_reminders_none">Nenhum pendente</string>
+    <plurals name="settings_reminders_count">
+        <item quantity="one">%d pendente</item>
+        <item quantity="many">%d pendentes</item>
+        <item quantity="other">%d pendentes</item>
+    </plurals>
+
+    <!-- the Lembretes screen -->
+    <string name="reminders_title">Lembretes</string>
+    <string name="reminders_empty_title">Nenhum lembrete</string>
+    <string name="reminders_empty_body">Peça na conversa, do seu jeito: “me lembra amanhã às 9h de ligar para o João”.</string>
+    <string name="reminders_offline">Sem conexão com o servidor. Esta é a última lista que o celular guardou.</string>
+    <string name="reminders_offline_none">Sem conexão com o servidor. A lista aparece quando a internet voltar.</string>
+    <string name="reminders_wake">o Elumem retoma o assunto</string>
+    <string name="reminders_cancel">Cancelar lembrete</string>
+    <string name="reminders_cancel_title">Cancelar este lembrete?</string>
+    <string name="reminders_keep">Manter</string>
+    <string name="reminders_every_day">todo dia</string>
+    <string name="reminders_every_weekday">dias úteis</string>
+    <string name="reminders_every_week">toda semana</string>
+    <string name="reminders_every_month">todo mês</string>
+    <string name="reminders_every_year">todo ano</string>
+</resources>

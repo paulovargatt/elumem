@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the badge of "go to the newest": what arrived while the person read further up (read after chat_jump_latest) -->
+    <plurals name="chat_unseen">
+        <item quantity="one">%d mensagem nova</item>
+        <item quantity="other">%d mensagens novas</item>
+    </plurals>
+</resources>

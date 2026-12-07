@@ -54,6 +54,20 @@ class NotificationsTest {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, nm.getNotificationChannel("replies").importance)
         assertEquals(NotificationManager.IMPORTANCE_LOW, nm.getNotificationChannel("recording").importance)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, nm.getNotificationChannel("reminders").importance)
+    }
+
+    @Test fun reminderIsItsOwnNotificationEvenWithTheChatOnScreen() {
+        AppState.fore.value = true
+        AppState.chatOnScreen.value = true
+        assertTrue(ElumemMessagingService.handle(ctx, PushMessage("reminder", "Lembrete", "Ligar para o João", 5_000)))
+        assertNull(Notifications.active(ctx)) // not in the conversation's notification
+
+        val shown = ctx.getSystemService(NotificationManager::class.java).activeNotifications.single()
+        assertEquals(Notifications.TAG_REMINDER, shown.tag)
+        assertEquals("reminders", shown.notification.channelId)
+        assertEquals("Ligar para o João", shown.notification.extras.getCharSequence("android.text").toString())
+        assertEquals("chat", shadowOf(shown.notification.contentIntent).savedIntent.getStringExtra("open"))
     }
 
     @Test fun repliesStackInOneConversation() {

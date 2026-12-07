@@ -7,6 +7,8 @@ import com.paulo.elumem.data.Outbox
 import com.paulo.elumem.data.Session
 import com.paulo.elumem.push.Notifications
 import com.paulo.elumem.push.Push
+import com.paulo.elumem.push.Reminders
+import com.paulo.elumem.ui.theme.LumenMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +23,7 @@ class ElumemApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        LumenMode.init(this) // the lamp's light or dark, before any window draws
         AppState.attach()
         Notifications.createChannels(this)
         Push.init(this) // before any FCM message is handled
@@ -34,12 +37,22 @@ class ElumemApp : Application() {
                 if (id != null) {
                     launch { runCatching { Push.sync(app) } }
                     Outbox.kick(app)
+                    // the reminders' alarms: from what is kept at once (this start may be the phone's own, with
+                    // no network yet), then from the server's list
+                    runCatching { Reminders.rearm(app) }
+                    Reminders.kick(app)
                 }
             }
         }
         scope.launch {
-            // back in the foreground: retry the outbox now, not at the end of its backoff
-            AppState.foreground.filter { it }.collect { if (Session.account(app).value != null) Outbox.kick(app) }
+            // back in the foreground: retry the outbox now, not at the end of its backoff; and the reminders
+            // may have changed elsewhere meanwhile
+            AppState.foreground.filter { it }.collect {
+                if (Session.account(app).value != null) {
+                    Outbox.kick(app)
+                    Reminders.kick(app)
+                }
+            }
         }
         scope.launch {
             // the chat is on screen: its reply notification is read

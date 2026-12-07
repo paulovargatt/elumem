@@ -5,6 +5,8 @@
 
     <string name="channel_replies">Respostas</string>
     <string name="channel_replies_desc">Quando o Elumem responde</string>
+    <string name="channel_reminders">Lembretes</string>
+    <string name="channel_reminders_desc">Quando chega a hora de um lembrete</string>
     <string name="channel_recording">Gravação</string>
     <string name="channel_recording_desc">Enquanto uma nota de voz é gravada</string>
     <string name="reply_action">Responder</string>

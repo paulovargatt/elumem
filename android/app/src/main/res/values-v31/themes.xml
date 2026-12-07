@@ -9,4 +9,13 @@
         <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>
         <item name="postSplashScreenTheme">@style/Theme.Elumem</item>
     </style>
+
+    <!-- Android 13+, after the lamp was switched off: the next launch opens on the dark ground (no white flash) -->
+    <style name="Theme.Elumem.Splash.Dark">
+        <item name="windowSplashScreenBackground">@color/elumem_ground_dark</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/elumem_ground_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/elumem_ground_dark</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/elumem_ground_dark</item>
+        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding_dark</item>
+    </style>
 </resources>

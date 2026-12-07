@@ -11,6 +11,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
@@ -65,6 +67,7 @@ import com.paulo.elumem.data.AppState
 import com.paulo.elumem.data.Outbox
 import com.paulo.elumem.data.Session
 import com.paulo.elumem.data.VoiceProgress
+import com.paulo.elumem.push.Reminders
 import com.paulo.elumem.ui.screens.ConversationActions
 import com.paulo.elumem.ui.screens.ConversationScreen
 import com.paulo.elumem.ui.screens.LocalImageModel
@@ -72,10 +75,14 @@ import com.paulo.elumem.ui.screens.MemoryActions
 import com.paulo.elumem.ui.screens.MemoryScreen
 import com.paulo.elumem.ui.screens.RecordingActions
 import com.paulo.elumem.ui.screens.RecordingScreen
+import com.paulo.elumem.ui.screens.RemindersActions
+import com.paulo.elumem.ui.screens.RemindersScreen
 import com.paulo.elumem.ui.screens.SettingsActions
 import com.paulo.elumem.ui.screens.SettingsSheet
 import com.paulo.elumem.ui.screens.SignInScreen
+import com.paulo.elumem.ui.theme.Elumem
 import com.paulo.elumem.ui.theme.Lumen
+import com.paulo.elumem.ui.theme.Motion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -86,6 +93,7 @@ import kotlinx.serialization.Serializable
 @Serializable object ChatRoute
 @Serializable object RecordingRoute
 @Serializable object MemoryRoute
+@Serializable object RemindersRoute
 
 /** The whole app: Entrar while signed out, then the conversation and its two companions. */
 @Composable
@@ -96,10 +104,15 @@ fun ElumemRoot(openChat: Flow<Unit> = emptyFlow()) {
     setSingletonImageLoaderFactory { c ->
         ImageLoader.Builder(c).components { add(OkHttpNetworkFetcherFactory(callFactory = { Api.client(c) })) }.crossfade(true).build()
     }
+    val reduced = Elumem.reducedMotion
     CompositionLocalProvider(LocalImageModel provides { name -> server?.let { "${it.trimEnd('/')}/image/$name" } }) {
         AnimatedContent(
             account != null,
-            transitionSpec = { (fadeIn(tween(420)) + scaleIn(initialScale = 1.04f, animationSpec = tween(420))) togetherWith (fadeOut(tween(240)) + scaleOut(targetScale = .97f)) },
+            transitionSpec = {
+                if (reduced) fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                else (fadeIn(tween(420, easing = Motion.EmphasizedDecelerate)) + scaleIn(tween(520, easing = Motion.Emphasized), initialScale = 1.04f)) togetherWith
+                    (fadeOut(tween(240, easing = Motion.EmphasizedAccelerate)) + scaleOut(tween(240, easing = Motion.EmphasizedAccelerate), targetScale = .97f))
+            },
             modifier = Modifier.fillMaxSize().background(Lumen.Ground),
             label = "session",
         ) { signed ->
@@ -108,31 +121,76 @@ fun ElumemRoot(openChat: Flow<Unit> = emptyFlow()) {
     }
 }
 
+/**
+ * The moves between screens, one vocabulary. Memória pushes in from the right (a fifth of the width, fading in)
+ * while the conversation recedes under it (96 %, fading); back reverses both. Every route defines its pop
+ * transitions, so the predictive back gesture (Android 14+) scrubs them under the finger. Gravando only fades:
+ * its mark flies there as a shared element ([sharedHero]), and a scaling parent would throw that flight off.
+ */
+private object NavMotion {
+    private const val PUSH = 380
+    private const val POP = 320
+    private const val FADE_IN = 320
+    private const val FADE_OUT = 240
+
+    fun pushIn(): EnterTransition =
+        slideInHorizontally(tween(PUSH, easing = Motion.Emphasized)) { it / 5 } + fadeIn(tween(PUSH * 2 / 3, easing = Motion.EmphasizedDecelerate))
+    fun recede(): ExitTransition =
+        scaleOut(tween(PUSH, easing = Motion.Emphasized), targetScale = .96f) + fadeOut(tween(PUSH, easing = Motion.Emphasized))
+    fun popOut(): ExitTransition =
+        slideOutHorizontally(tween(POP, easing = Motion.Emphasized)) { it / 5 } + fadeOut(tween(POP, easing = Motion.Emphasized))
+    fun comeBack(): EnterTransition =
+        scaleIn(tween(POP, easing = Motion.Emphasized), initialScale = .96f) + fadeIn(tween(POP, easing = Motion.Emphasized))
+
+    fun fadeInto(): EnterTransition = fadeIn(tween(FADE_IN, easing = Motion.EmphasizedDecelerate))
+    fun fadeAway(): ExitTransition = fadeOut(tween(FADE_OUT, easing = Motion.EmphasizedAccelerate))
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun SignedIn(openChat: Flow<Unit>) {
     val nav = rememberNavController()
+    val reduced = Elumem.reducedMotion
     LaunchedEffect(nav) { openChat.collect { nav.popBackStack(ChatRoute, inclusive = false) } }
     SharedTransitionLayout {
         CompositionLocalProvider(LocalSharedScope provides this) {
             NavHost(
                 nav, startDestination = ChatRoute, modifier = Modifier.fillMaxSize().background(Lumen.Ground),
-                enterTransition = { fadeIn(tween(320)) }, exitTransition = { fadeOut(tween(240)) },
-                popEnterTransition = { fadeIn(tween(320)) }, popExitTransition = { fadeOut(tween(240)) },
+                enterTransition = { NavMotion.fadeInto() }, exitTransition = { NavMotion.fadeAway() },
+                popEnterTransition = { NavMotion.fadeInto() }, popExitTransition = { NavMotion.fadeAway() },
             ) {
-                composable<ChatRoute> {
+                composable<ChatRoute>(
+                    exitTransition = {
+                        val pushed = targetState.destination.hasRoute<MemoryRoute>() || targetState.destination.hasRoute<RemindersRoute>()
+                        if (!reduced && pushed) NavMotion.recede() else NavMotion.fadeAway()
+                    },
+                    popEnterTransition = {
+                        val popped = initialState.destination.hasRoute<MemoryRoute>() || initialState.destination.hasRoute<RemindersRoute>()
+                        if (!reduced && popped) NavMotion.comeBack() else NavMotion.fadeInto()
+                    },
+                ) {
                     CompositionLocalProvider(LocalDestinationScope provides this) { ConversationRoute(nav) }
                 }
                 composable<RecordingRoute>(
-                    enterTransition = { fadeIn(tween(360)) }, popExitTransition = { fadeOut(tween(260)) + scaleOut(targetScale = .94f) },
+                    enterTransition = { fadeIn(tween(360, easing = Motion.EmphasizedDecelerate)) },
+                    popExitTransition = {
+                        if (reduced) NavMotion.fadeAway()
+                        else fadeOut(tween(260, easing = Motion.Emphasized)) + scaleOut(tween(260, easing = Motion.Emphasized), targetScale = .94f)
+                    },
                 ) {
                     CompositionLocalProvider(LocalDestinationScope provides this) { RecordingRoute(nav) }
                 }
                 composable<MemoryRoute>(
-                    enterTransition = { slideInHorizontally(tween(380)) { it / 4 } + fadeIn(tween(300)) },
-                    popExitTransition = { slideOutHorizontally(tween(320)) { it / 4 } + fadeOut(tween(260)) },
+                    enterTransition = { if (reduced) NavMotion.fadeInto() else NavMotion.pushIn() },
+                    popExitTransition = { if (reduced) NavMotion.fadeAway() else NavMotion.popOut() },
                 ) {
                     CompositionLocalProvider(LocalDestinationScope provides this) { MemoryRoute(nav) }
+                }
+                composable<RemindersRoute>(
+                    enterTransition = { if (reduced) NavMotion.fadeInto() else NavMotion.pushIn() },
+                    popExitTransition = { if (reduced) NavMotion.fadeAway() else NavMotion.popOut() },
+                ) {
+                    CompositionLocalProvider(LocalDestinationScope provides this) { RemindersRoute(nav) }
                 }
             }
         }
@@ -184,7 +242,10 @@ private fun ConversationRoute(nav: NavHostController) {
     var asked by remember { mutableStateOf(ctx.prefs().getBoolean("notif_asked", false)) }
     val micDenied = stringResource(R.string.mic_denied)
     val server by produceState("") { value = Session.server(ctx) }
+    val reminders by Reminders.list(ctx).collectAsStateWithLifecycle()
 
+    // a turn ended (or the chat just opened): it may have made, moved or cancelled a reminder
+    LaunchedEffect(ui.busy) { if (!ui.busy) Reminders.kick(ctx) }
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             notifOn = notificationsGranted(ctx)
@@ -248,8 +309,27 @@ private fun ConversationRoute(nav: NavHostController) {
         BuildConfig.VERSION_NAME,
         object : SettingsActions {
             override fun notifications() { if (notifOn) openNotificationSettings(ctx) else askNotifications() }
+            override fun reminders() { settings = false; nav.navigate(RemindersRoute) { launchSingleTop = true } }
             override fun signOut() { settings = false; scope.launch { Session.signOut(ctx) } }
             override fun dismiss() { settings = false }
+        },
+        reminders = reminders?.reminders?.size,
+    )
+}
+
+/** Lembretes: the list the phone keeps, fetched again as the screen opens. */
+@Composable
+private fun RemindersRoute(nav: NavHostController) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val list by Reminders.list(ctx).collectAsStateWithLifecycle()
+    var offline by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { offline = !Reminders.sync(ctx) }
+    RemindersScreen(
+        list?.reminders, offline,
+        object : RemindersActions {
+            override fun back() { nav.popBackStack() }
+            override fun cancel(id: Long) { scope.launch { offline = !Reminders.cancel(ctx, id) } }
         },
     )
 }

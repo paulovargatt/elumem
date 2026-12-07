@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- chat rows: copy feedback and the image viewer (ui/screens/ChatRows.kt, ImageViewer.kt) -->
+    <string name="rows_copied">Copiado</string>
+    <string name="rows_copy">Copiar</string>
+    <string name="rows_open_image">Abrir imagem</string>
+</resources>

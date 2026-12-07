@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="elumem_accent">#3D4BF5</color>
+    <!-- the lamp's dark mode ground (Lumen.Dark.ground): the splash of the next launch on Android 13+ -->
+    <color name="elumem_ground_dark">#0E1017</color>
 </resources>

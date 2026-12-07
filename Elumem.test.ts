@@ -56,8 +56,8 @@ create table if not exists acts     (user text not null, id text not null, ans t
 create index if not exists acts_big on acts (at) where ans <> '{}';
 `;
 
-const TABLES = ["admin_log", "code_fails", "codes", "elumem_migrations", "fcm_tokens", "members", "session_info", "settings", "usage"];
-const TRIGGERS = ["fcm_tokens_go", "members_go", "pushes_go", "session_info_go"];
+const TABLES = ["admin_log", "apps", "code_fails", "codes", "elumem_migrations", "fcm_tokens", "firings", "members", "nights", "reminders", "session_info", "settings", "usage", "zones"];
+const TRIGGERS = ["fcm_tokens_go", "members_go", "nights_go", "pushes_go", "reminders_go", "session_info_go"];
 
 function names(db: Database, type: string): string[] {
   return (db.query("select name from sqlite_master where type = ? order by name").all(type) as any[]).map((r) => r.name);

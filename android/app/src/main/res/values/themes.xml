@@ -18,4 +18,10 @@
         <item name="windowSplashScreenIconBackgroundColor">@color/elumem_ground</item>
         <item name="postSplashScreenTheme">@style/Theme.Elumem</item>
     </style>
+
+    <!-- the dark splash (the real one is in values-v31: Android 13+ can pick the next launch's splash) -->
+    <style name="Theme.Elumem.Splash.Dark">
+        <item name="windowSplashScreenBackground">@color/elumem_ground_dark</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/elumem_ground_dark</item>
+    </style>
 </resources>

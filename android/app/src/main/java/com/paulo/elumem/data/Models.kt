@@ -1,5 +1,7 @@
 package com.paulo.elumem.data
 
+import kotlinx.serialization.Serializable
+
 /** The signed-in account, as /api/code and /api/app tell it. */
 data class Account(val id: String, val login: String, val name: String, val admin: Boolean)
 
@@ -20,6 +22,29 @@ data class PushConfig(
     val storageBucket: String?,
     val version: String,
 )
+
+/**
+ * A pending reminder, as GET /api/reminders lists it. [mode] "say": its [text] is told to the user at [due];
+ * "wake": the text is Elumem's note to itself, and what reaches the user then is its reply. [ahead]: its next
+ * times, [due] first (one, unless it repeats by [every]: "", "day", "weekday", "week", "month" or "year").
+ */
+@Serializable
+data class Reminder(
+    val id: Long = 0,
+    val due: Long = 0,
+    val every: String = "",
+    val mode: String = "say",
+    val text: String = "",
+    val ahead: List<Long> = emptyList(),
+)
+
+/** A reminder the server told and no phone has confirmed showing: [id] is the firing's, [reminder] the reminder's. */
+@Serializable
+data class Fired(val id: Long = 0, val reminder: Long = 0, val due: Long = 0, val text: String = "", val at: Long = 0)
+
+/** GET /api/reminders, and what the phone keeps of it for its own alarms. */
+@Serializable
+data class ReminderList(val reminders: List<Reminder> = emptyList(), val unseen: List<Fired> = emptyList())
 
 /** The outcome of redeeming an access code. [Fail.message] is pt-BR, ready to show. */
 sealed interface Redeem {

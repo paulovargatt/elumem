@@ -68,9 +68,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -86,7 +88,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.paulo.elumem.BuildConfig
 import com.paulo.elumem.R
@@ -105,11 +106,11 @@ import com.paulo.elumem.ui.components.glass
 import com.paulo.elumem.ui.components.glassChip
 import com.paulo.elumem.ui.theme.Elumem
 import com.paulo.elumem.ui.theme.Lumen
+import com.paulo.elumem.ui.theme.Motion
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Keeps A–Z and 0–9 (upper-cased), at most 8: paste "k7p2-9xqm" and get K7P29XQM. */
@@ -150,14 +151,27 @@ fun SignInScreen(
     val shake = remember { Animatable(0f) }
     val tooShort = stringResource(R.string.signin_code_short)
     val imeOpen = WindowInsets.isImeVisible
+    val reduced = Elumem.reducedMotion
+    val still = reduced || LocalMarkFrozenTime.current != null
+    // the access card rises into place once the mark and the logotype have appeared; only the first time, not
+    // again after a rotation or a font-scale change recreates the activity
+    var arrived by rememberSaveable { mutableStateOf(false) }
+    val arrive = remember { Animatable(if (still || arrived) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (arrive.value < 1f) arrive.animateTo(1f, tween(700, delayMillis = 380, easing = Motion.EmphasizedDecelerate))
+        arrived = true
+    }
+    val errorShown by animateFloatAsState(if (error != null) 1f else 0f, Motion.snappy(), label = "error")
+    val complete = code.text.length == 8
 
-    fun submit() {
+    /** [tapped]: the Entrar button already gave its own tick (a Reject when the code is short). */
+    fun submit(tapped: Boolean) {
         if (busy) return
         val c = code.text.toString()
         if (c.length != 8) {
             error = tooShort
-            haptics.performHapticFeedback(HapticFeedbackType.Reject)
-            scope.launch { shakeIt(shake) }
+            if (!tapped) haptics.performHapticFeedback(HapticFeedbackType.Reject)
+            if (!reduced) scope.launch { shakeIt(shake) }
             return
         }
         busy = true
@@ -168,7 +182,7 @@ fun SignInScreen(
                 is Redeem.Fail -> {
                     error = r.message
                     haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                    shakeIt(shake)
+                    if (!reduced) shakeIt(shake)
                 }
             }
             busy = false
@@ -190,13 +204,8 @@ fun SignInScreen(
                 Stage(
                     busy = busy,
                     // the server field exists in debug builds only: in a release, the code and the session
-                    // go nowhere but BuildConfig.SERVER
-                    onLongPress = {
-                        if (BuildConfig.DEBUG) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            devServer = !devServer
-                        }
-                    },
+                    // go nowhere but BuildConfig.SERVER (combinedClickable gives the long-press haptic itself)
+                    onLongPress = { if (BuildConfig.DEBUG) devServer = !devServer },
                 )
                 Spacer(Modifier.height(16.dp))
                 ElumemWordmark(164.dp, reveal = true)
@@ -217,22 +226,35 @@ fun SignInScreen(
                 .padding(horizontal = 12.dp)
                 .padding(bottom = 20.dp)
                 .fillMaxWidth()
-                .offset { IntOffset((shake.value * 10.dp.toPx()).roundToInt(), 0) }
+                // the wrong-code shake and the first arrival, both in the draw phase
+                .graphicsLayer {
+                    val a = arrive.value
+                    translationX = shake.value * 10.dp.toPx()
+                    translationY = (1f - a) * 28.dp.toPx()
+                    alpha = a
+                    // alpha per draw call, no offscreen buffer: the glass shadows (outside the bounds) fade in
+                    // with the card instead of being clipped and popping in at the end
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
                 .glass(RoundedCornerShape(32.dp))
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            AnimatedVisibility(devServer, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            AnimatedVisibility(
+                devServer,
+                enter = expandVertically(Motion.gentle()) + fadeIn(tween(220, delayMillis = 60)),
+                exit = shrinkVertically(Motion.snappy()) + fadeOut(tween(120)),
+            ) {
                 ServerField()
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.signin_code_label), style = Elumem.type.label, color = Lumen.Ink, modifier = Modifier.padding(horizontal = 4.dp))
-                CodeField(code, error != null, onSubmit = ::submit, onEdit = { error = null })
+                CodeField(code, error != null, onSubmit = { submit(tapped = false) }, onEdit = { error = null })
                 val help = error ?: stringResource(R.string.signin_code_help)
                 Text(
                     help,
                     style = Elumem.type.meta.copy(fontWeight = Elumem.type.caption.fontWeight),
-                    color = if (error != null) Lumen.Danger else Lumen.Muted,
+                    color = lerp(Lumen.Muted, Lumen.Danger, errorShown),
                     modifier = Modifier.padding(horizontal = 4.dp).semantics {
                         liveRegion = LiveRegionMode.Polite
                         if (error != null) error(help)
@@ -241,8 +263,11 @@ fun SignInScreen(
             }
             Column(verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 PrimaryButton(
-                    stringResource(R.string.signin_enter), ::submit, Modifier.fillMaxWidth(),
+                    stringResource(R.string.signin_enter), { submit(tapped = true) }, Modifier.fillMaxWidth(),
                     trailing = LumenIcons.ArrowRight, busy = busy,
+                    // a short code is refused right under the finger; a full one gets a light tick, and the
+                    // server's answer brings the Confirm or the Reject
+                    haptic = if (complete) HapticFeedbackType.ContextClick else HapticFeedbackType.Reject,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LumenIcon(LumenIcons.Key, 16.dp, Lumen.Muted)
@@ -257,20 +282,24 @@ private suspend fun shakeIt(a: Animatable<Float, *>) {
     for (x in listOf(1f, -0.8f, 0.6f, -0.4f, 0.2f, 0f)) a.animateTo(x, tween(55))
 }
 
-/** The orb stage: two hairline orbits, the breathing halo, the mark and two frosted satellites in slow orbit. */
+/**
+ * The orb stage: two hairline orbits, the breathing halo, the mark and two frosted satellites in slow orbit.
+ * The halo and the orbits are read in the draw phase only, so the stage never recomposes while it breathes.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Stage(busy: Boolean, onLongPress: () -> Unit) {
     val frozen = LocalMarkFrozenTime.current
     val reduced = Elumem.reducedMotion
+    val still = frozen != null || reduced
     val tr = rememberInfiniteTransition(label = "stage")
-    val halo by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(2500), RepeatMode.Reverse), label = "halo")
-    val orbit by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(90_000, easing = LinearEasing)), label = "orbit")
-    val h = if (frozen != null || reduced) 0.5f else halo
-    val o = if (frozen != null || reduced) 0f else orbit
+    val halo = if (still) null else tr.animateFloat(0f, 1f, infiniteRepeatable(tween(2500), RepeatMode.Reverse), label = "halo")
+    val orbit = if (still) null else tr.animateFloat(0f, 1f, infiniteRepeatable(tween(90_000, easing = LinearEasing)), label = "orbit")
+    val press = remember { MutableInteractionSource() }
     Box(Modifier.size(412.dp, 328.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(312.dp).drawBehind {
+                val h = halo?.value ?: 0.5f
                 val c = center
                 drawCircle(Lumen.Accent.copy(alpha = .12f), size.minDimension / 2f, c, style = Stroke(1.dp.toPx()))
                 drawCircle(Lumen.Accent.copy(alpha = .18f), 122.dp.toPx(), c, style = Stroke(1.dp.toPx()))
@@ -288,38 +317,56 @@ private fun Stage(busy: Boolean, onLongPress: () -> Unit) {
             Modifier
                 .size(176.dp)
                 .semantics { contentDescription = "Elumem" }
-                .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onLongClick = onLongPress, onClick = {}),
+                // the long-press exists in debug builds only: a release mark neither vibrates nor reads as a button
+                .then(
+                    if (BuildConfig.DEBUG) Modifier.combinedClickable(interactionSource = press, indication = null, onLongClick = onLongPress, onClick = {})
+                    else Modifier,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             ElumemMark(if (busy) MarkState.Thinking else MarkState.Idle, 150.dp, Modifier.offset(y = (-4).dp))
         }
-        Satellite(LumenIcons.Layers, 156f, 193.4f + 360f * o)
-        Satellite(LumenIcons.Mic, 122f, 29.5f - 360f * o * 1.6f)
+        Satellite(LumenIcons.Layers, 156f) { 193.4f + 360f * (orbit?.value ?: 0f) }
+        Satellite(LumenIcons.Mic, 122f) { 29.5f - 360f * (orbit?.value ?: 0f) * 1.6f }
     }
 }
 
+/** A frosted chip [radius] dp from the stage's centre at the angle [deg] gives (read in the draw phase). */
 @Composable
-private fun Satellite(icon: androidx.compose.ui.graphics.vector.ImageVector, radius: Float, deg: Float) {
-    val a = deg / 180f * PI.toFloat()
+private fun Satellite(icon: androidx.compose.ui.graphics.vector.ImageVector, radius: Float, deg: () -> Float) {
     Box(
         Modifier
-            .offset(x = (radius * cos(a)).dp, y = (radius * sin(a)).dp)
+            .graphicsLayer {
+                val a = deg() / 180f * PI.toFloat()
+                translationX = radius.dp.toPx() * cos(a)
+                translationY = radius.dp.toPx() * sin(a)
+            }
             .size(40.dp)
             .glassChip(CircleShape),
         contentAlignment = Alignment.Center,
     ) { LumenIcon(icon, 20.dp, Lumen.Accent) }
 }
 
+/**
+ * The XXXX-XXXX field. Single keystrokes stay silent (the keyboard already ticks for each key); a paste, or the
+ * eighth character completing the code, ticks once. Rejected characters (filtered out) stay silent too.
+ */
 @Composable
 private fun CodeField(state: TextFieldState, error: Boolean, onSubmit: () -> Unit, onEdit: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
     var focused by remember { mutableStateOf(false) }
     val accent = if (error) Lumen.Danger else Lumen.Accent
-    val ring by animateFloatAsState(if (focused || error) 1f else 0f, label = "ring")
+    val ring by animateFloatAsState(if (focused || error) 1f else 0f, Motion.snappy(), label = "ring")
     // Editing clears the error; the first run (the initial text) is not an edit.
     var seen by remember { mutableStateOf(state.text.toString()) }
     LaunchedEffect(state.text) {
         val now = state.text.toString()
-        if (now != seen) { seen = now; onEdit() }
+        if (now != seen) {
+            val grew = now.length - seen.length
+            seen = now
+            onEdit()
+            if (grew > 1 || (grew == 1 && now.length == 8)) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        }
     }
     val cd = stringResource(R.string.signin_code_label)
     BasicTextField(
@@ -349,7 +396,7 @@ private fun CodeField(state: TextFieldState, error: Boolean, onSubmit: () -> Uni
                 }
             }
             .background(Lumen.Surface, RoundedCornerShape(20.dp))
-            .border(1.5.dp, if (focused || error) accent else Lumen.Hairline, RoundedCornerShape(20.dp))
+            .border(1.5.dp, lerp(Lumen.Hairline, accent, ring.coerceIn(0f, 1f)), RoundedCornerShape(20.dp))
             .onFocus { focused = it }
             .semantics { contentDescription = cd },
         decorator = { inner ->

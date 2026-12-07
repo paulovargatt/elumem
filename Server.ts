@@ -32,18 +32,24 @@
 import * as fs from "node:fs";
 import * as net from "node:net";
 import type { ServerWebSocket } from "bun";
+import { Access } from "./Access.ts";
 import { READING } from "./Agent.ts";
 import { AskAI, type Bill, type Grant, type Call, type End, type Event, type Kind, type Say, type Sink } from "./AskAI.ts";
 import type { Wallet } from "./Billing.ts";
 import { clip_pages } from "./Clip.ts";
+import { Clock } from "./Clock.ts";
 import { Cloud, type Account, type User } from "./Cloud.ts";
 import { Disk } from "./Disk.ts";
 import { Mail } from "./Mail.ts";
+import { Night } from "./Night.ts";
 import * as Import from "./Import.ts";
 import { JOBS, Memory, PICS, type Given, type Msg as Log, type Share } from "./Memory.ts";
 import { OpenAI, TRANSCRIBER } from "./OpenAI.ts";
 import { Pick } from "./Pick.ts";
 import { Price } from "./Price.ts";
+import { Profile } from "./Profile.ts";
+import { IGNORED, Remind, type Firing, type Reminder } from "./Remind.ts";
+import { Skills } from "./Skills.ts";
 import { MASTER, SEARCHES, Tools, type Agent, type Live, type Moved as Kit } from "./Tools.ts";
 import { email_ask, FRAME, IMAGES, live_push, MOVE, PING, QUIT, SUMMARIES, TICK, TURN, WIRE, type Answer, type Part, type Server as Out, type Wait } from "./View.ts";
 import * as config from "./Config.ts";
@@ -169,6 +175,20 @@ const LEAVE      = 500;
 const ENDED      = "the server process that ran it ended";
 // a turn's head, as a summary's is "Compaction:": one prompt serves both
 const HEAD       = "Turn: the user's new message:\n\n";
+// a reminder come due (Chat.remind): what its message in the chat starts
+// with, said as it is (Elumem's own, the user reads it); and what the
+// note that wakes Elumem for one starts with (prompt.txt names it)
+const REMINDED   = "⏰ Lembrete: ";
+const AGENDA     = "[Agenda]\n";
+// how far back the user's last message is looked for (Chat.last_user)
+const LOOK       = 500;
+// the night reflection's task (Chat.night): the time now where the user
+// is, and when it last ran; what each one running resolves as it ends,
+// by user
+const NIGHT_TASK = "Think the day over. Now: {now}. {last}";
+const NIGHT_LAST = "You last did this on {at}: read what was said since.";
+const NIGHT_NONE = "This is your first night with this user: read the whole view.";
+const NIGHTS     = new Map<string, () => void>();
 // a goal's check (Chat.check): its own system prompt (Unii's, which says
 // a call is a turn or a compaction, made the model summarize the chat
 // instead of answering), asked after the chat (the view, its latest
@@ -282,8 +302,11 @@ const WEB: Record<string, string> = {
 // the email, and SIGNED. The hello's node is written with it, so no
 // compactor call summarizes the three (with an email of up to 254 bytes,
 // a node of at most 512 bytes) and a new account owes nothing.
-const HELLO_LINE = "unii: olá: Elumem, segundo cérebro; um só chat para sempre, memória em árvore (dias recentes com mais detalhe); guardar ideias, planos e decisões; lembra o passado (receita de pão de maio); pede que o usuário se apresente.";
+const HELLO_LINE = "unii: olá{name}: Elumem, segundo cérebro; um só chat para sempre, memória em árvore (dias recentes com mais detalhe); guardar ideias, planos e decisões; lembra o passado (receita de pão de maio); pede que o usuário se apresente.";
 const SIGNED     = "You're in! What should we start with?";
+// the most characters of a name the hello greets by (its line must fit a
+// node with it: Memory.ts NODE)
+const GREETED    = 60;
 
 // Chat
 // ====
@@ -316,6 +339,8 @@ export namespace Chat {
       change : () => Chat.change(chat),
       pick   : () => chat.pick,
       halt   : () => chat.halt.signal,
+      skills : Skills.of(cloud, user.id, dir, mem),
+      context: () => Chat.context(chat),
     }, moved?.tools.key);
     const wallet = cloud.billing.wallet({
       user  : user.id,
@@ -339,7 +364,7 @@ export namespace Chat {
     }
     mem.pay = tools.pay = wallet.pay;
     if (mem.count === 0) {
-      Memory.push(mem, [{ kind: "unii", text: HELLO, line: HELLO_LINE }]);
+      Memory.push(mem, [Chat.hello(Chat.name(user.id))]);
     }
     chat.eye = Chat.eye(mem, Memory.turn(mem));
     mem.made = (l, i) => Chat.made(chat, l, i);
@@ -360,6 +385,127 @@ export namespace Chat {
       Chat.change(chat);
     }).catch((err) => console.error("chat " + acct.user + ": open: " + (err?.message ?? err)));
     return chat;
+  }
+
+  // the user's name as the admin wrote it in their account ("": none)
+  export function name(user: string): string {
+    return (Access.member(Chat.cloud, user)?.name ?? "").replace(/\s+/g, " ").trim();
+  }
+
+  // a new chat's first message, greeting its user by name if the account
+  // has one that fits; its line written with it (HELLO_LINE)
+  export function hello(name: string): Log {
+    const who = name !== "" && name.length <= GREETED ? ", " + name : "";
+    return { kind: "unii", text: HELLO.replace(/^Olá!/, () => "Olá" + who + "!"), line: HELLO_LINE.replace("{name}", () => who) };
+  }
+
+  // what a turn's message starts with, past the view (so a change of it
+  // rewrites no call's cached prefix): the time where the user is, which
+  // the model has no other way to know, their profile and Elumem's own
+  // notes (Profile.ts)
+  export function context(chat: Chat): { text: string; mark: boolean } {
+    const user = chat.acct.user;
+    const tz = Remind.zone(Chat.cloud, user);
+    const profile = Profile.show(Profile.load(chat.mem.dir), Chat.name(user));
+    const notes = Profile.notes(Profile.load(chat.mem.dir, "self"));
+    return { text: "Now: " + Clock.now(Date.now(), tz) + " (" + tz + ")\n\n" + profile + "\n\n" + notes + "\n\n", mark: false };
+  }
+
+  // when the user last wrote (ms; 0: not in the chat's last LOOK messages)
+  export function last_user(chat: Chat): number {
+    const mem = chat.mem;
+    for (let i = mem.count - 1; i >= Math.max(0, mem.count - LOOK); i--) {
+      const msg = Memory.message(mem, i);
+      if (msg !== null && msg.kind === "user" && !msg.imported) {
+        return Date.parse(msg.date) || 0;
+      }
+    }
+    return 0;
+  }
+
+  // a reminder come due (Remind.ts), once its user's chat is here: taken
+  // (Remind.claim: fired once), then said as it is, a message of
+  // Elumem's in the chat and a push to the user's phones, with no call;
+  // or (wake) handed to Elumem as a note that starts a turn, whose reply
+  // is pushed as any turn's (one whose user may spend nothing now is said
+  // as it is). One said is a firing (Remind.fired), pushed again by the
+  // clock until a phone says it showed it. One of Elumem's own (a note to
+  // itself, never said as it is) ends unsaid instead while the user
+  // answers none (IGNORED fired since they last wrote) or may spend
+  // nothing. Nothing as this process gives its chats away: the process
+  // they go to finds it due
+  export async function remind(r: Reminder): Promise<void> {
+    await Main.here(r.user);
+    const member = Access.member(Chat.cloud, r.user);
+    const chat = member === null ? null : Chat.open({ id: member.id, name: member.login });
+    if (chat === null) {
+      return;
+    }
+    const paid = Chat.cloud.billing.refuse(r.user, 0) === null;
+    if (r.own && (!paid || Remind.unanswered(Chat.cloud, r.user, Chat.last_user(chat)) >= IGNORED)) {
+      Remind.drop(Chat.cloud, r);
+      Chat.free(chat);
+      return;
+    }
+    if (!Remind.claim(Chat.cloud, r)) {
+      return;
+    }
+    const wake = r.mode === "wake" && paid;
+    Chat.hold(chat, () => {
+      // a chat that ended or moved while a post held this logs nothing
+      // here: the phones are told all the same
+      const here = Chat.chats.get(chat.acct.user) === chat;
+      chat.posts += 1;
+      if (here && wake) {
+        Chat.take(chat, Chat.push(chat, null, "note", AGENDA + r.text));
+      } else if (!r.own) {
+        if (here) {
+          Chat.push(chat, null, "unii", REMINDED + r.text);
+        }
+        // said: pushed, unless a phone's own alarm showed it first
+        const fired = Remind.fired(Chat.cloud, r);
+        if (fired.seen === null) {
+          Cloud.push(Chat.cloud, r.user, r.text);
+          Push.fcm(Chat.cloud, r.user, r.text, "reminder", Remind.tag(fired));
+        }
+      }
+      chat.posts -= 1;
+      Chat.change(chat);
+    });
+  }
+
+  // a user's night (Night.ts), once their chat is here: Elumem thinks
+  // the day over (Tools.night), if the user wrote since the night before
+  // and may spend; done once that ends. Left for the next look (unmarked)
+  // while a turn or an import runs; nothing as this process gives its
+  // chats away
+  export async function night(user: string): Promise<void> {
+    await Main.here(user);
+    const member = Access.member(Chat.cloud, user);
+    const chat = member === null ? null : Chat.open({ id: member.id, name: member.login });
+    if (chat === null || chat.busy || chat.batch !== null || NIGHTS.has(user)) {
+      return;
+    }
+    const last = Night.last(Chat.cloud, user);
+    Night.mark(Chat.cloud, user);
+    if (Chat.last_user(chat) <= last || Chat.cloud.billing.refuse(user, 0) !== null) {
+      Chat.free(chat);
+      return;
+    }
+    const tz = Remind.zone(Chat.cloud, user);
+    const then = last === 0 ? NIGHT_NONE : NIGHT_LAST.replace("{at}", () => Clock.now(last, tz));
+    const task = NIGHT_TASK.replace("{now}", () => Clock.now(Date.now(), tz) + " (" + tz + ")").replace("{last}", () => then);
+    const ended = new Promise<void>((done) => NIGHTS.set(user, done));
+    chat.posts += 1;
+    const why = await Tools.night(chat.tools, task).catch((err) => String(err?.message ?? err));
+    chat.posts -= 1;
+    Chat.change(chat);
+    if (why !== null) {
+      NIGHTS.delete(user);
+      console.error("night: user " + user + ": " + why);
+      return;
+    }
+    await ended;
   }
 
   // what every call of the chat starts with, a summary's too: its system
@@ -580,7 +726,8 @@ export namespace Chat {
     chat.eye = Chat.eye(mem, from);
     chat.socks.forEach((sock) => Chat.show(chat, sock));
     const bill = mem.pay?.("chat", String(msgs[0].id));
-    const blocks = [...view, Tools.devices(chat.tools), Tools.at_work(chat.tools), { text: HEAD + text, mark: true }];
+    const devices = Tools.opened(chat.tools).length > 0 ? [Tools.devices(chat.tools)] : [];
+    const blocks = [...view, Chat.context(chat), ...devices, Tools.at_work(chat.tools), { text: HEAD + text, mark: true }];
     const ask = { ...Chat.share(chat), searches: SEARCHES, server, blocks, imgs, bill };
     chat.model = chat.pick.model;
     chat.asked = true;
@@ -739,10 +886,17 @@ export namespace Chat {
   // an agent's report, once it ends: a turn of its own, unless stopped or
   // out of credit; none once its chat ended (the next start resumes it).
   // It is taken as a post is, so the chat never rests between logging it
-  // and its turn
+  // and its turn. The night reflection's reaches no one: it stays in its
+  // log, and its night is done (Chat.night)
   export function report(chat: Chat, agent: Agent, text: string, stopped: boolean): void {
     Chat.unanswered(chat, agent);
     Chat.live(chat, agent, []);
+    if (agent.role.$ === "night") {
+      NIGHTS.get(chat.acct.user)?.();
+      NIGHTS.delete(chat.acct.user);
+      Chat.change(chat);
+      return;
+    }
     Chat.hold(chat, () => {
       chat.posts += 1;
       const msg = Chat.chats.get(chat.acct.user) !== chat ? null : Chat.push(chat, null, "work", text);
@@ -1056,7 +1210,7 @@ export namespace Chat {
 
   // what runs: Unii's turn, the agents at work
   export function running(chat: Chat): string[] {
-    return [...(chat.busy ? [TURN] : []), ...Tools.working(chat.tools).map((a) => a.name)];
+    return [...(chat.busy ? [TURN] : []), ...Tools.seen(chat.tools).map((a) => a.name)];
   }
 
   // UniiChat's turn only, with the spawns and tells it waits on (for the
@@ -1092,7 +1246,7 @@ export namespace Chat {
   }
 
   export function state(chat: Chat): Out {
-    const agents = Tools.working(chat.tools).map((a) => a.name);
+    const agents = Tools.seen(chat.tools).map((a) => a.name);
     const batch = chat.batch;
     const why = chat.mem.hold[1];
     const importing = batch && { done: batch.all - Chat.time(batch), total: batch.all, spent: batch.spent, left: batch.left / 1e6, why, msgs: batch.b - batch.a, open: batch.open };
@@ -1662,6 +1816,7 @@ export namespace Main {
         const q    = new URL(req.url).searchParams;
         const who  = Cloud.hash(Cloud.token(req));
         const work = q.get("work") ?? "~/.unii/work";
+        Remind.zone_set(Chat.cloud, user.id, q.get("tz") ?? "");
         const data = { user, who, tab: q.get("tab") ?? "", wire: q.get("wire"), host: q.get("device"), computer: q.get("computer") === "1", work, device: null, seen: new Set<string>() };
         return server.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
@@ -1754,6 +1909,11 @@ export namespace Main {
     }
     Tools.coming(Main.arrived());
     Chat.cloud.billing.start(Main.index, (user) => Main.shard(user) === Main.index, Chat.chats);
+    const again = (f: Firing) => Push.fcm(Chat.cloud, f.user, f.text, "reminder", Remind.tag(f));
+    Remind.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.remind, undefined, again);
+    if (config.NIGHT) {
+      Night.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.night);
+    }
     Main.forget(USERS);
     process.on("message", Main.heard);
     process.on("disconnect", () => process.exit(0));

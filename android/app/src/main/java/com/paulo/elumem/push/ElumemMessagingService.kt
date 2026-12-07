@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 
 /**
  * FCM: new tokens go to the server; a reply becomes the conversation notification unless the chat is on
- * screen. (With the server's default "data" style this always runs; with the "notification" style Android
+ * screen; a reminder come due is always shown, as a notification of its own. (With the server's default "data" style this always runs; with the "notification" style Android
  * shows the push itself while the app is in the background, and this only runs in the foreground.)
  */
 class ElumemMessagingService : FirebaseMessagingService() {
@@ -28,10 +28,28 @@ class ElumemMessagingService : FirebaseMessagingService() {
     }
 
     companion object {
-        /** Shows [msg] unless the chat is on screen right now (it is there already). */
+        /**
+         * Shows [msg]: a reply unless the chat is on screen right now (it is there already); a reminder always
+         * (the user asked to be told at that time, wherever they are), but once (Reminders.show). True if it
+         * was shown.
+         */
         internal fun handle(ctx: android.content.Context, msg: PushMessage): Boolean {
-            if (AppState.chatOnScreen.value && AppState.foreground.value) return false
             if (Session.account(ctx).value == null) return false
+            if (msg.type == "reminder") {
+                val rid = msg.rid
+                val due = msg.due
+                if (rid == null || due == null) { // an older server: nothing to tell one from another by
+                    Notifications.showReminder(ctx, msg)
+                    return true
+                }
+                // once, even if this phone's alarm rang first or the server pushes it again; then the server is told
+                val shown = Reminders.show(ctx, rid, due, msg.body, fid = msg.fid, title = msg.title)
+                Reminders.kick(ctx)
+                return shown
+            }
+            // a turn ended: it may have made, moved or cancelled a reminder
+            Reminders.kick(ctx)
+            if (AppState.chatOnScreen.value && AppState.foreground.value) return false
             Notifications.showReply(ctx, msg)
             return true
         }

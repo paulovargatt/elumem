@@ -11,7 +11,11 @@
 // by package). The style `data` (default) leaves the notification to the
 // app, which shows it as a conversation with a "Responder" action and
 // skips it while the chat is on screen; `notification` lets the system
-// show a plain one even when the app's process can't start. A token FCM no longer knows is forgotten; a 401 retries once with
+// show a plain one even when the app's process can't start. A reminder
+// come due (Remind.ts; Server.ts Chat.remind) goes as its own type, which
+// the app shows apart from the chat's replies, and with no collapse key:
+// a phone back online gets each one, not only the last message. A token
+// FCM no longer knows is forgotten; a 401 retries once with
 // a new access token; the rest is logged. Nothing here throws at its
 // caller or leaves a promise unowned (Server.ts Main.unowned).
 //
@@ -36,6 +40,9 @@ import { Settings } from "./Settings.ts";
 
 export type PushResult = { token: string; ok: boolean; status: number; error?: string };
 
+// what a push is: a turn's last message, or a reminder come due
+export type PushType = "reply" | "reminder";
+
 // a service account's fields the sender uses
 type Account = { project_id: string; private_key_id: string; private_key: string; client_email: string; token_uri: string };
 
@@ -57,6 +64,9 @@ const TIMEOUT = 10_000;
 
 // a body's most UTF-8 bytes, its ellipsis counted
 const BODY_MAX = 1000;
+
+// a reminder's title on the phone
+const REMINDER = "Lembrete";
 
 const FCM  = /^[A-Za-z0-9_:\-]{100,4096}$/;
 const APNS = /^[0-9a-f]{64,256}$/;
@@ -189,13 +199,14 @@ end;
     return Response.json({ error: BAD_TOKEN }, { status: 400 });
   }
 
-  // a message to every phone of the user's, not waited for (Chat.phone)
-  export function fcm(cloud: { db: Database }, user: string, text: string): void {
+  // a message to every phone of the user's, not waited for (Chat.phone,
+  // Chat.remind)
+  export function fcm(cloud: { db: Database }, user: string, text: string, type: PushType = "reply", more: Record<string, string> = {}): void {
     try {
       if (Settings.get().fcm.service_account === "") {
         return;
       }
-      Push.send(cloud, user, "Elumem", text).then(
+      Push.send(cloud, user, type === "reminder" ? REMINDER : "Elumem", text, type, more).then(
         (results) => results.filter((r) => !r.ok && r.status === 0).forEach((r) => console.error("push: fcm " + r.token + ": " + r.error)),
         (err) => console.error("push: fcm: " + (err?.message ?? err)),
       );
@@ -206,7 +217,7 @@ end;
 
   // a message to every FCM token of the user's, each one's result (the
   // token shown by its last 8)
-  export async function send(cloud: { db: Database }, user: string, title: string, body: string): Promise<PushResult[]> {
+  export async function send(cloud: { db: Database }, user: string, title: string, body: string, type: PushType = "reply", more: Record<string, string> = {}): Promise<PushResult[]> {
     const db = cloud.db;
     const tokens = (db.query("select token from fcm_tokens where user = ?").all(String(user)) as Array<{ token: string }>).map((r) => r.token);
     if (tokens.length === 0) {
@@ -220,7 +231,7 @@ end;
     const text = Push.cut(body);
     const results: PushResult[] = [];
     for (const token of tokens) {
-      results.push(await push_one(db, account, token, Push.message(token, title, text, fcm.style)).catch((err: any) => ({ token: push_hint(token), ok: false, status: 0, error: String(err?.message ?? err) })));
+      results.push(await push_one(db, account, token, Push.message(token, title, text, fcm.style, type, more)).catch((err: any) => ({ token: push_hint(token), ok: false, status: 0, error: String(err?.message ?? err) })));
     }
     return results;
   }
@@ -253,14 +264,20 @@ end;
   // -------
 
   // FCM's message for a token: `notification` shown by the system, else
-  // data only; every data value a string
-  export function message(token: string, title: string, body: string, style: "notification" | "data"): object {
-    const data = { type: "reply", title, body, at: String(Date.now()) };
-    const android: any = { priority: "HIGH", ttl: "86400s", collapse_key: "elumem" };
+  // data only; every data value a string. Replies collapse into the last
+  // while a phone is away, and share one notification; a reminder does
+  // neither (its own tag, by its time), on the app's `reminders` channel.
+  // `more`: a reminder's firing (Remind.tag: rid, due, fid), carried as
+  // data and made its tag, so one pushed again replaces itself
+  export function message(token: string, title: string, body: string, style: "notification" | "data", type: PushType = "reply", more: Record<string, string> = {}): object {
+    const at = String(Date.now());
+    const data = { type, title, body, at, ...more };
+    const android: any = type === "reply" ? { priority: "HIGH", ttl: "86400s", collapse_key: "elumem" } : { priority: "HIGH", ttl: "86400s" };
     if (style === "data") {
       return { message: { token, data, android } };
     }
-    android.notification = { channel_id: "replies", tag: "elumem-chat", click_action: "OPEN_CHAT" };
+    const shown = type === "reply" ? { channel_id: "replies", tag: "elumem-chat" } : { channel_id: "reminders", tag: "elumem-reminder-" + (more.rid === undefined ? at : more.rid + "-" + more.due) };
+    android.notification = { ...shown, click_action: "OPEN_CHAT" };
     return { message: { token, notification: { title, body }, data, android } };
   }
 

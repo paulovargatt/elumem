@@ -2,6 +2,9 @@ package com.paulo.elumem.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -12,6 +15,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -39,23 +44,35 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.DrawStyle
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +103,7 @@ import com.paulo.elumem.ui.components.glassChip
 import com.paulo.elumem.ui.sharedHero
 import com.paulo.elumem.ui.theme.Elumem
 import com.paulo.elumem.ui.theme.Lumen
+import com.paulo.elumem.ui.theme.Motion
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -100,7 +118,10 @@ interface RecordingActions {
     fun fixIssue(issue: RecIssue) {}
 }
 
-/** Gravando: the living mark follows the voice; the transcript fills in minute by minute. */
+/**
+ * Gravando: the living mark follows the voice; the transcript fills in minute by minute. Haptics: pausing ticks
+ * off, resuming ticks on, finishing confirms, and a discard rejects only once the person confirms it.
+ */
 @Composable
 fun RecordingScreen(
     rec: RecState,
@@ -109,10 +130,17 @@ fun RecordingScreen(
     issue: RecIssue? = null,
     transcript: VoiceProgress? = null,
 ) {
+    val haptics = LocalHapticFeedback.current
+    val reduced = Elumem.reducedMotion
     var confirm by rememberSaveable { mutableStateOf(false) }
     val paused = rec.status == RecStatus.Paused
     val finishing = rec.status == RecStatus.Finishing
     val clock = VoiceNote.clock(rec.elapsedMs)
+    // the card keeps showing the last issue while it folds away (a plain holder, not state: writing state that
+    // this composition already read would force a second pass)
+    val heldIssue = remember { arrayOfNulls<RecIssue>(1) }
+    if (issue != null) heldIssue[0] = issue
+    val shownIssue = issue ?: heldIssue[0]
 
     Column(modifier.fillMaxSize().background(Lumen.Ground).statusBarsPadding().navigationBarsPadding()) {
         // top bar
@@ -124,7 +152,8 @@ fun RecordingScreen(
         // timer
         Column(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val cd = stringResource(R.string.cd_rec_timer, clock)
-            Timer(clock, paused, Modifier.semantics { contentDescription = cd })
+            // one TalkBack stop: the rolling per-digit Texts (old and new, mid-roll) never reach it
+            Timer(clock, paused, Modifier.clearAndSetSemantics { contentDescription = cd })
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LumenIcon(LumenIcons.Moon, 16.dp, Lumen.Muted)
                 Text(stringResource(R.string.rec_screen_off), style = Elumem.type.caption, color = Lumen.Muted)
@@ -136,8 +165,12 @@ fun RecordingScreen(
             Hero(rec, paused, fit)
         }
         // issue (interruption, mic busy…)
-        AnimatedVisibility(issue != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            if (issue != null) IssueCard(issue, actions)
+        AnimatedVisibility(
+            issue != null,
+            enter = if (reduced) fadeIn(tween(150)) else expandVertically(Motion.gentle()) + fadeIn(tween(220, delayMillis = 60)),
+            exit = if (reduced) fadeOut(tween(100)) else shrinkVertically(Motion.snappy()) + fadeOut(tween(120)),
+        ) {
+            shownIssue?.let { IssueCard(it, actions) }
         }
         LiveTranscript(transcript, Modifier.padding(horizontal = 16.dp))
         // controls
@@ -148,9 +181,27 @@ fun RecordingScreen(
             LabeledRound(LumenIcons.Trash, stringResource(R.string.rec_discard_btn), stringResource(R.string.cd_rec_discard), enabled = !finishing) { confirm = true }
             PrimaryButton(
                 stringResource(R.string.rec_finish_btn), actions::finish, leading = LumenIcons.Check, big = true, busy = finishing,
+                haptic = HapticFeedbackType.Confirm,
             )
-            if (paused) LabeledRound(LumenIcons.Play, stringResource(R.string.rec_resume_btn), stringResource(R.string.cd_rec_resume), accent = true, enabled = !finishing, onClick = actions::resume)
-            else LabeledRound(LumenIcons.Pause, stringResource(R.string.rec_pause_btn), stringResource(R.string.cd_rec_pause), enabled = !finishing, onClick = actions::pause)
+            // pause and resume trade places with a small pop, so the change of state is seen, not just read
+            AnimatedContent(
+                paused,
+                transitionSpec = {
+                    if (reduced) fadeIn(tween(120)) togetherWith fadeOut(tween(90))
+                    else (fadeIn(tween(160)) + scaleIn(Motion.lively(), initialScale = .8f)) togetherWith (fadeOut(tween(100)) + scaleOut(tween(100), targetScale = .8f))
+                },
+                contentAlignment = Alignment.TopCenter,
+                label = "pauseResume",
+            ) { p ->
+                if (p) LabeledRound(
+                    LumenIcons.Play, stringResource(R.string.rec_resume_btn), stringResource(R.string.cd_rec_resume),
+                    accent = true, enabled = !finishing, haptic = HapticFeedbackType.ToggleOn, onClick = actions::resume,
+                )
+                else LabeledRound(
+                    LumenIcons.Pause, stringResource(R.string.rec_pause_btn), stringResource(R.string.cd_rec_pause),
+                    enabled = !finishing, haptic = HapticFeedbackType.ToggleOff, onClick = actions::pause,
+                )
+            }
         }
     }
     if (confirm) GlassDialog(
@@ -158,42 +209,76 @@ fun RecordingScreen(
         body = stringResource(R.string.rec_discard_body, clock),
         confirm = stringResource(R.string.rec_discard_confirm),
         danger = true,
-        onConfirm = { confirm = false; actions.discard() },
+        onConfirm = {
+            confirm = false
+            haptics.performHapticFeedback(HapticFeedbackType.Reject)
+            actions.discard()
+        },
         onDismiss = { confirm = false },
     )
 }
 
 @Composable
 private fun StatusPill(status: RecStatus) {
+    val reduced = Elumem.reducedMotion
+    val (text, live) = when (status) {
+        RecStatus.Paused -> stringResource(R.string.rec_status_paused) to false
+        RecStatus.Finishing -> stringResource(R.string.rec_status_finishing) to true
+        else -> stringResource(R.string.rec_status_recording) to true
+    }
     Row(
-        Modifier.height(36.dp).glassChip(CircleShape).padding(start = 12.dp, end = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        // TalkBack hears only the current word: the old and new Texts overlap while the word rolls over
+        Modifier.height(36.dp).glassChip(CircleShape).padding(start = 12.dp, end = 14.dp).clearAndSetSemantics {
+            contentDescription = text
+            liveRegion = LiveRegionMode.Polite
+        },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val (text, live) = when (status) {
-            RecStatus.Paused -> stringResource(R.string.rec_status_paused) to false
-            RecStatus.Finishing -> stringResource(R.string.rec_status_finishing) to true
-            else -> stringResource(R.string.rec_status_recording) to true
-        }
         if (live) PulseDot(Lumen.Accent, 8.dp, halo = true, periodMs = 1600)
         else Box(Modifier.size(8.dp).background(Lumen.Muted, CircleShape))
-        Text(text, style = Elumem.type.caption.copy(fontWeight = Elumem.type.button.fontWeight), color = Lumen.Ink)
+        // the word rolls over (and the pill eases to its new width)
+        AnimatedContent(
+            text,
+            transitionSpec = {
+                if (reduced) fadeIn(tween(150)) togetherWith fadeOut(tween(100))
+                else (fadeIn(tween(200)) + slideInVertically(tween(260, easing = Motion.EmphasizedDecelerate)) { it / 2 }) togetherWith
+                    (fadeOut(tween(120)) + slideOutVertically(tween(180, easing = Motion.EmphasizedAccelerate)) { -it / 2 })
+            },
+            label = "status",
+        ) { s ->
+            Text(s, style = Elumem.type.caption.copy(fontWeight = Elumem.type.button.fontWeight), color = Lumen.Ink)
+        }
     }
 }
 
-/** 64 sp tabular timer; each changing digit rolls up. Blinks softly while paused. */
+/**
+ * 64 sp tabular timer; each changing digit rolls up (still with animations off). Blinks softly while paused:
+ * the blink exists only then, and is read in the draw phase, so the running timer never recomposes for it.
+ */
 @Composable
 private fun Timer(clock: String, paused: Boolean, modifier: Modifier) {
     val frozen = LocalMarkFrozenTime.current != null
-    val tr = rememberInfiniteTransition(label = "blink")
-    val blink by tr.animateFloat(1f, 0.35f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "b")
-    val a = if (paused && !frozen) blink else 1f
-    Row(modifier) {
+    val reduced = Elumem.reducedMotion
+    val blink = if (paused && !frozen && !reduced) {
+        rememberInfiniteTransition(label = "blink").animateFloat(1f, 0.35f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "b")
+    } else null
+    val rest = if (paused && reduced) 0.6f else 1f
+    Row(modifier.graphicsLayer { alpha = blink?.value ?: rest }) {
+        // slots keyed from the right, so at 10:00 and 1:00:00 the colons and seconds keep their identity and the
+        // new leading digit simply appears (keyed from the left, every slot would roll at once)
         clock.forEachIndexed { i, c ->
-            AnimatedContent(
-                c,
-                transitionSpec = { (slideInVertically { it / 2 } + fadeIn(tween(160))) togetherWith (slideOutVertically { -it / 2 } + fadeOut(tween(120))) },
-                label = "d$i",
-            ) { ch -> Text(ch.toString(), style = Elumem.type.timer, color = Lumen.Ink.copy(alpha = a)) }
+            val slot = clock.length - i
+            key(slot) {
+                AnimatedContent(
+                    c,
+                    transitionSpec = {
+                        if (reduced) EnterTransition.None togetherWith ExitTransition.None
+                        else (slideInVertically(tween(280, easing = Motion.EmphasizedDecelerate)) { it / 2 } + fadeIn(tween(160))) togetherWith
+                            (slideOutVertically(tween(200, easing = Motion.EmphasizedAccelerate)) { -it / 2 } + fadeOut(tween(120)))
+                    },
+                    label = "d$slot",
+                ) { ch -> Text(ch.toString(), style = Elumem.type.timer, color = Lumen.Ink) }
+            }
         }
     }
 }
@@ -202,30 +287,42 @@ private fun Timer(clock: String, paused: Boolean, modifier: Modifier) {
 private fun Hero(rec: RecState, paused: Boolean, fit: Float) {
     val frozen = LocalMarkFrozenTime.current
     val reduced = Elumem.reducedMotion
-    val tr = rememberInfiniteTransition(label = "ribbons")
-    val spin by tr.animateFloat(0f, 360f, infiniteRepeatable(tween(14_000, easing = LinearEasing)), label = "a")
-    val halo by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "h")
     val still = frozen != null || reduced
-    val angle = if (still) 40f else spin
-    val h = if (still) 0.6f else halo
+    val tr = rememberInfiniteTransition(label = "ribbons")
+    // no clocks at all when still; when moving they are read in the draw phase only
+    val spin = if (still) null else tr.animateFloat(0f, 360f, infiniteRepeatable(tween(14_000, easing = LinearEasing)), label = "a")
+    val halo = if (still) null else tr.animateFloat(0f, 1f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "h")
     val level by animateFloatAsState(if (paused) 0f else rec.level, tween(120), label = "lvl")
+    val paths = remember { Array(3) { Path() } } // rebuilt in place every frame, never reallocated
     Box(Modifier.requiredSize((360 * fit).dp), contentAlignment = Alignment.Center) {
         // halo + organic ribbons (B) that swell with the voice
         Box(
-            Modifier.fillMaxSize().drawBehind {
-                val c = center
+            // the gradient and the strokes are built once per size and lamp (the accent read here rebuilds them),
+            // not every frame: the halo's breath is a scale around the centre
+            Modifier.fillMaxSize().drawWithCache {
                 val u = size.minDimension / 360f
-                val hs = 0.9f + 0.18f * h + 0.12f * level
-                drawCircle(
-                    Brush.radialGradient(
-                        0f to Lumen.Accent.copy(alpha = .30f), .42f to Lumen.Accent.copy(alpha = .10f), .68f to Color.Transparent,
-                        center = c, radius = 180f * u * hs,
-                    ),
-                    180f * u * hs, c, alpha = if (paused) 0.5f else 0.55f + 0.45f * h,
+                val accent = Lumen.Accent
+                // centre left unspecified: the gradient centres on the draw area, as the circle does
+                val glow = Brush.radialGradient(
+                    0f to accent.copy(alpha = .30f), .42f to accent.copy(alpha = .10f), .68f to Color.Transparent,
+                    radius = 180f * u,
                 )
-                ribbon(c, 138f * u * (1f + 0.06f * level), angle, 0.07f, Lumen.Accent.copy(alpha = .14f), fill = true)
-                ribbon(c, 131f * u * (1f + 0.08f * level), -angle * 1.4f, 0.06f, Color(0xFFA7AEFA), stroke = 1.5f * u)
-                ribbon(c, 122f * u * (1f + 0.05f * level), angle * 2f, 0.03f, Color.White.copy(alpha = .95f), stroke = 1f * u)
+                val outer = Stroke(1.5f * u)
+                val inner = Stroke(1f * u)
+                onDrawBehind {
+                    val angle = spin?.value ?: 40f
+                    val h = halo?.value ?: 0.6f
+                    val c = center
+                    val hs = 0.9f + 0.18f * h + 0.12f * level
+                    scale(hs, pivot = c) {
+                        drawCircle(glow, 180f * u, c, alpha = if (paused) 0.5f else 0.55f + 0.45f * h)
+                    }
+                    // the innermost line is a sheen: white on paper, a soft light line on the dark ground
+                    val sheen = if (Elumem.dark) Lumen.Ink.copy(alpha = .30f) else Lumen.Highlight.copy(alpha = .95f)
+                    ribbon(paths[0], c, 138f * u * (1f + 0.06f * level), angle, 0.07f, accent.copy(alpha = .14f), Fill)
+                    ribbon(paths[1], c, 131f * u * (1f + 0.08f * level), -angle * 1.4f, 0.06f, accent.copy(alpha = .45f), outer)
+                    ribbon(paths[2], c, 122f * u * (1f + 0.05f * level), angle * 2f, 0.03f, sheen, inner)
+                }
             },
         )
         Box(Modifier.sharedHero(SharedKeys.REC_HERO), contentAlignment = Alignment.Center) {
@@ -236,9 +333,9 @@ private fun Hero(rec: RecState, paused: Boolean, fit: Float) {
     }
 }
 
-/** A soft closed blob: a circle whose radius wobbles with three harmonics, rotated by [deg]. */
-private fun DrawScope.ribbon(c: Offset, r: Float, deg: Float, wobble: Float, color: Color, fill: Boolean = false, stroke: Float = 0f) {
-    val path = Path()
+/** A soft closed blob into [path]: a circle whose radius wobbles with three harmonics, rotated by [deg]. */
+private fun DrawScope.ribbon(path: Path, c: Offset, r: Float, deg: Float, wobble: Float, color: Color, style: DrawStyle) {
+    path.reset()
     val steps = 72
     for (i in 0..steps) {
         val a = (i / steps.toFloat()) * 2f * PI.toFloat()
@@ -248,7 +345,7 @@ private fun DrawScope.ribbon(c: Offset, r: Float, deg: Float, wobble: Float, col
         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
     path.close()
-    rotate(deg, c) { if (fill) drawPath(path, color) else drawPath(path, color, style = Stroke(stroke)) }
+    rotate(deg, c) { drawPath(path, color, style = style) }
 }
 
 @Composable
@@ -262,8 +359,17 @@ private fun LevelLens(levels: List<Float>, paused: Boolean, modifier: Modifier) 
         recent.forEachIndexed { i, l ->
             val shape = 0.55f + 0.45f * sin(i * 1.7f).let { it * it }
             val target = if (paused) 0.18f else (0.18f + 0.82f * l * shape).coerceIn(0.18f, 1f)
-            val h by animateFloatAsState(target, tween(90), label = "bar$i")
-            Box(Modifier.width(3.dp).height((26 * h).dp).background(Lumen.Ink, RoundedCornerShape(2.dp)))
+            val h = animateFloatAsState(target, tween(90), label = "bar$i")
+            // fixed box, animated height drawn in the draw phase: the bars never re-measure while they move
+            Box(
+                Modifier.width(3.dp).height(26.dp).drawBehind {
+                    val bh = size.height * h.value
+                    drawRoundRect(
+                        Lumen.Ink, topLeft = Offset(0f, (size.height - bh) / 2f), size = Size(size.width, bh),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
+                    )
+                },
+            )
         }
     }
 }
@@ -271,9 +377,14 @@ private fun LevelLens(levels: List<Float>, paused: Boolean, modifier: Modifier) 
 @Composable
 private fun LiveTranscript(p: VoiceProgress?, modifier: Modifier) {
     val text = p?.text.orEmpty()
+    val reduced = Elumem.reducedMotion
+    val shape = RoundedCornerShape(24.dp)
     Column(
-        modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp)).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 20.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+        modifier.fillMaxWidth().glass(shape).clip(shape)
+            // a new line of transcript grows the card smoothly instead of shoving the hero
+            .then(if (reduced) Modifier else Modifier.animateContentSize(Motion.gentle()))
+            // no live region: TalkBack reading each update aloud would speak into the open microphone
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(stringResource(R.string.rec_live), style = Elumem.type.meta.copy(fontWeight = Elumem.type.button.fontWeight), color = Lumen.Accent)
@@ -310,15 +421,16 @@ private fun IssueCard(issue: RecIssue, actions: RecordingActions) {
     }
 }
 
+/** A 56 dp round control with its word under it. [haptic] is the button's own tick (no second one here). */
 @Composable
 private fun LabeledRound(
-    icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, label: String,
-    accent: Boolean = false, enabled: Boolean = true, onClick: () -> Unit,
+    icon: ImageVector, text: String, label: String,
+    accent: Boolean = false, enabled: Boolean = true, haptic: HapticFeedbackType = HapticFeedbackType.ContextClick, onClick: () -> Unit,
 ) {
     Column(Modifier.width(72.dp).padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         RoundButton(
             icon, label, onClick, style = if (accent) RoundStyle.AccentSoft else RoundStyle.Glass, size = 56.dp, enabled = enabled,
-            haptic = HapticFeedbackType.ContextClick,
+            haptic = haptic,
         )
         Text(text, style = Elumem.type.meta, color = Lumen.Muted, maxLines = 1)
     }

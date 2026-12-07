@@ -53,6 +53,8 @@ class Translate(private val t: ChatTexts) {
     private val busy = Regex("""^The AI service is busy: asking again in ([\d.]+) s\.$""") // retry-after may be fractional
     private val noAgent = Regex("""^No agent (.+)\.$""")
     private val cutOff = Regex("""\n\[cut off: ([^\]\n]*)]$""")
+    /** What starts the note that wakes Elumem for a reminder it scheduled for itself (Server.ts AGENDA). */
+    private val agenda = "[Agenda]\n"
 
     /** A note (logged, or a toast). */
     fun note(text: String): String {
@@ -66,6 +68,7 @@ class Translate(private val t: ChatTexts) {
         noGoal.find(text)?.let { return t.s(R.string.chat_note_no_goal_check, why(it.groupValues[1])) }
         busy.find(text)?.let { return t.s(R.string.chat_note_busy_retry, it.groupValues[1]) }
         noAgent.find(text)?.let { return t.s(R.string.chat_note_no_agent, it.groupValues[1]) }
+        if (text.startsWith(agenda)) return t.s(R.string.chat_note_agenda, text.removePrefix(agenda).trim())
         return when (text) {
             "Goal met." -> t.s(R.string.chat_note_goal_met)
             "Goal halted by the user." -> t.s(R.string.chat_note_goal_halted)
@@ -119,6 +122,17 @@ class Translate(private val t: ChatTexts) {
             "write" -> t.s(R.string.chat_tool_write, c.head)
             "edit" -> t.s(R.string.chat_tool_edit, c.head)
             "computer" -> t.s(R.string.chat_tool_computer)
+            "profile" -> t.s(R.string.chat_tool_profile)
+            "self" -> t.s(R.string.chat_tool_self)
+            // a follow-up of Elumem's own (own: true) is no reminder the user asked for; a "wake"
+            // reminder's text is Elumem's note to itself, not what the user will read
+            "remind" -> if ((x["own"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true") t.s(R.string.chat_tool_remind_own)
+                else str("text")?.takeIf { it.isNotBlank() && str("mode") != "wake" }
+                    ?.let { t.s(R.string.chat_tool_remind, it) } ?: t.s(R.string.chat_tool_remind_bare)
+            "recall" -> str("query")?.takeIf { it.isNotBlank() }?.let { t.s(R.string.chat_tool_recall, it) } ?: t.s(R.string.chat_tool_recall_bare)
+            "day" -> str("date")?.takeIf { it.isNotBlank() }?.let { t.s(R.string.chat_tool_day, it) } ?: t.s(R.string.chat_tool_recall_bare)
+            "reminders" -> t.s(R.string.chat_tool_reminders)
+            "unremind" -> t.s(R.string.chat_tool_unremind)
             else -> t.s(R.string.chat_tool_other, c.name) + if (c.head.isNotBlank()) ": ${c.head}" else ""
         }
         return if (c.device.isNotEmpty()) "$label · ${c.device}" else label

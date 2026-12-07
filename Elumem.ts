@@ -5,7 +5,11 @@
 // gated and written down (Usage.ts: wallet, refuse, balance); accounts
 // are made by the admin only (Access.ts: a sign-in finds one, never makes
 // one; a one-time code gives a phone its session); phones get pushes by
-// FCM (Push.ts); the admin's page and routes are Admin.ts's. Cloud.open
+// FCM (Push.ts); the admin's page and routes are Admin.ts's. What the
+// agent itself gained is beside the chat, wired by Server.ts: a profile
+// of its user that doesn't fade (Profile.ts), the time where they are
+// (Clock.ts), and reminders it schedules (Remind.ts; its tools for them,
+// Skills.ts), whose tables are made here with the rest. Cloud.open
 // runs it in every process (solo, workers, supervisor, tests), so it
 // first brings cloud.db's own tables up to date (migrate: new tables and
 // triggers only, upstream's are never altered; named steps run once, all
@@ -24,6 +28,8 @@ import type { Answer } from "./View.ts";
 import { Access } from "./Access.ts";
 import { Admin } from "./Admin.ts";
 import { Push } from "./Push.ts";
+import { Night } from "./Night.ts";
+import { Remind } from "./Remind.ts";
 import { Settings } from "./Settings.ts";
 import { Usage } from "./Usage.ts";
 
@@ -71,7 +77,7 @@ export namespace Elumem {
     return {
       ...Billing.free(cloud),
       account : async (who) => Access.account(cloud, who),
-      http    : async (req, user) => (await Access.http(cloud, req, user, ctx)) ?? (await Push.http(cloud, req, user)) ?? (await Admin.http(cloud, req, user, ctx)),
+      http    : async (req, user) => (await Access.http(cloud, req, user, ctx)) ?? (await Push.http(cloud, req, user)) ?? (await Remind.http(cloud, req, user)) ?? (await Admin.http(cloud, req, user, ctx)),
       start   : (worker, _mine, chats) => {
         ctx.chats = chats;
         usage.start(chats);
@@ -95,6 +101,8 @@ export namespace Elumem {
       db.exec(Push.SCHEMA);
       db.exec(Usage.SCHEMA);
       db.exec(Admin.SCHEMA);
+      db.exec(Remind.SCHEMA);
+      db.exec(Night.SCHEMA);
       for (const [name, run] of STEPS) {
         if (db.query("select 1 from elumem_migrations where name = ?").get(name) === null) {
           run(db);

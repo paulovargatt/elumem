@@ -3,4 +3,5 @@
 *.service       text eol=lf
 deploy/Caddyfile text eol=lf
 hello.md        text eol=lf
+night.txt       text eol=lf
 prompt.txt      text eol=lf

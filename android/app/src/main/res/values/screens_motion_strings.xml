@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Memória: what TalkBack says the folded periods pill does -->
+    <string name="memory_fold_expand">Mostrar todos os períodos</string>
+    <!-- Memória: what TalkBack says a block's state is (the action itself is chat_open_block / chat_close_block) -->
+    <string name="memory_block_opened">Aberto</string>
+    <string name="memory_block_closed">Fechado</string>
+</resources>
