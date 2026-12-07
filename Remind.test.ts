@@ -419,7 +419,7 @@ test("Skills: the agent's tools keep the profile and the reminders", () => {
   const u = member("gil");
   const dir = DIR + "/users/" + u;
   const skill = Skills.of(cloud, u, dir);
-  expect(skill.specs.map((s) => s.name)).toEqual(["profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm"]);
+  expect(skill.specs.map((s) => s.name)).toEqual(["profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm", "offer"]);
   expect(skill.call("profile", { section: "como falar", text: "Direto, sem rodeios." })).toMatchObject({ fail: false });
   expect(Profile.load(dir)).toEqual({ "como falar": "Direto, sem rodeios." });
   expect(skill.call("reminders", {})).toEqual({ text: "No reminders pending.", fail: false });
@@ -446,14 +446,14 @@ test("Tools: the master lists its skills, and a device's tools only while one is
   expect(names(plain, "main", true)).toEqual(["zoom", "date", "spawn", "tell", "shell", "read", "write", "edit", "computer"]);
   Tools.close(plain);
   const tools = Tools.serve(mem, { ...hooks, skills: Skills.of(cloud, member("hugo"), dir) });
-  expect(names(tools)).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm"]);
+  expect(names(tools)).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm", "offer"]);
   // a call by its name reaches the skill, the master's only
   const signal = new AbortController().signal;
   expect(await Tools.call(tools, "main", "profile", { section: "gostos", text: "Café sem açúcar." }, signal, "1")).toMatchObject({ fail: false });
   expect(Profile.load(dir)).toEqual({ gostos: "Café sem açúcar." });
   // a device open: its tools are listed again
   Tools.attach(tools, "tab", "mac", "who", { send: () => {}, live: () => true, computer: false, work: "~/work" });
-  expect(names(tools)).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm", "shell", "read", "write", "edit", "computer"]);
+  expect(names(tools)).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm", "offer", "shell", "read", "write", "edit", "computer"]);
   Tools.close(tools);
   Memory.stop(mem);
 });

@@ -7,9 +7,11 @@
 // finds a message of the chat by its words or its day (Recall.ts; only
 // with the chat's memory at hand), and writes pages the user opens in the
 // app (Pages.ts), and asks their phone to put an event in their calendar
-// or set an alarm (Hands.ts). The night's reflection (Night.ts)
-// gets some of them (NIGHT): it cancels nothing, and what it schedules is
-// always its own. prompt.txt
+// or set an alarm (Hands.ts), and offers to do one of those for a thing
+// they need and gave no time for (Offer.ts). The night's reflection
+// (Night.ts) gets some of them (NIGHT): it cancels nothing, what it
+// schedules is always its own, and what it offers is seen in the
+// morning. prompt.txt
 // says when to use each; a tool's own text says how. What a tool answers
 // is for the model, in English as the rest of its tools; the reminder's
 // text is the user's.
@@ -19,6 +21,7 @@ import type { Out } from "./Agent.ts";
 import { Hands } from "./Hands.ts";
 import { STR, INT, spec } from "./Machine.ts";
 import type { Memory } from "./Memory.ts";
+import { KINDS, Offer } from "./Offer.ts";
 import { Pages } from "./Pages.ts";
 import { Profile } from "./Profile.ts";
 import { Push } from "./Push.ts";
@@ -42,6 +45,10 @@ const PAGE    = "Write a page the user opens in the app, full screen on their ph
 const PAGES   = "The pages you wrote, the newest first: name, date, size, title. With `name`, that page's whole HTML instead, to revise it.";
 const EVENT   = "Put an event in the user's own calendar, on their phone: their app does it (the first time, Android asks them to allow it). `title`: as they will read it there. `start`: their local time as YYYY-MM-DDTHH:MM, worked out from Now, or YYYY-MM-DD for an all-day event. `end`: the same form as `start` (none: an hour; all day: the last day, none for one day). `where` and `notes`: optional. It answers how it went if the phone says so within seconds, else that it waits. Only what they asked to have in their calendar, or agreed to.";
 const ALARM   = "Set an alarm in the user's phone clock: it rings there like any alarm of theirs, by sound, with the app closed. `time`: HH:MM on their clock, the next time it comes. `label`: a few words shown as it rings. `days`: the weekdays it repeats on (none: it rings once). Their app sets it when it is open in front of them. For waking up, or what must be heard at an hour; what is only to be read at a time is remind's.";
+const OFFER   = "Offer to do one thing the user needs and did not ask you for: a reminder, an event in their calendar or an alarm. They see it under your reply as a card with a button for each time in `when` and one to say no; a tap does it, with nothing more from you. `kind`: remind, event or alarm. `text`: the reminder's words, the event's title or the alarm's label, written to them and whole without the chat. `when`: one or two times you judge fit, the best first; for remind and event their local time as YYYY-MM-DDTHH:MM, worked out from Now (event: or YYYY-MM-DD for all day); for alarm HH:MM. `where` (event) and `days` (alarm: the weekdays it repeats on) are optional. Never for what they asked you to schedule: that you just do.";
+const SUGGEST = "Leave one offer for the user to find in the morning: a reminder, an event in their calendar or an alarm, for a thing they said they need and gave no time for. At 09:00 their time it reaches their phone as a notification with a button for each time in `when` and one to say no; a tap does it. `kind`: remind, event or alarm. `text`: the reminder's words, the event's title or the alarm's label, written to them and whole without the chat. `when`: one or two times you judge fit, the best first, all after that 09:00; for remind and event their local time as YYYY-MM-DDTHH:MM (event: or YYYY-MM-DD for all day); for alarm HH:MM. `where` (event) and `days` (alarm) are optional.";
+const TIMES   = { type: "array", items: STR };
+const WEEK    = { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } };
 const DATE    = { type: "string", description: "YYYY-MM-DD" };
 
 const SPECS = [
@@ -53,7 +60,8 @@ const SPECS = [
   spec("page", PAGE, { name: STR, title: STR, html: STR }, ["name", "title", "html"]),
   spec("pages", PAGES, { name: STR }, []),
   spec("event", EVENT, { title: STR, start: STR, end: STR, where: STR, notes: STR }, ["title", "start"]),
-  spec("alarm", ALARM, { time: STR, label: STR, days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } } }, ["time"]),
+  spec("alarm", ALARM, { time: STR, label: STR, days: WEEK }, ["time"]),
+  spec("offer", OFFER, { kind: { type: "string", enum: KINDS }, text: STR, when: TIMES, where: STR, days: WEEK }, ["kind", "text", "when"]),
 ];
 
 // those that read the chat itself, for a chat whose memory is at hand
@@ -67,6 +75,7 @@ const NIGHT = [
   ...SPECS.filter((t) => t.name === "profile" || t.name === "self"),
   spec("remind", FOLLOW, { when: STR, text: STR }, ["when", "text"]),
   ...SPECS.filter((t) => t.name === "reminders"),
+  spec("offer", SUGGEST, { kind: { type: "string", enum: KINDS }, text: STR, when: TIMES, where: STR, days: WEEK }, ["kind", "text", "when"]),
 ];
 
 // said with a reminder made while no phone of the user's takes pushes
@@ -135,6 +144,10 @@ export namespace Skills {
         // a word to the phone to look now, then its answer, if it comes soon
         Push.fcm(cloud, user, "", "hands");
         return Hands.wait(dir, made.id, tz);
+      }
+      case "offer": {
+        const made = Offer.add(cloud, user, args, own ? "night" : "chat");
+        return typeof made === "string" ? { text: made, fail: true } : { text: Offer.made(made), fail: false };
       }
       default: {
         return { text: "No tool " + name + ".", fail: true };

@@ -131,6 +131,7 @@ import com.paulo.elumem.chat.ChatUi
 import com.paulo.elumem.chat.Conn
 import com.paulo.elumem.data.AppInfo
 import com.paulo.elumem.data.Images
+import com.paulo.elumem.data.Offer
 import com.paulo.elumem.data.VoiceNote
 import com.paulo.elumem.ui.SharedKeys
 import com.paulo.elumem.ui.brand.ElumemMark
@@ -163,7 +164,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Everything the Conversa screen can ask for. */
-interface ConversationActions : RowActions {
+interface ConversationActions : RowActions, OfferActions {
     fun send(text: String, images: List<Uri>) {}
     fun stop() {}
     fun memory() {}
@@ -213,6 +214,7 @@ fun ConversationScreen(
     rec: RecState = RecState.IDLE,
     askNotifications: Boolean = false,
     toast: String? = null,
+    offers: List<Offer> = emptyList(),
     listState: LazyListState = rememberLazyListState(),
     composer: TextFieldState = rememberTextFieldState(),
     today: LocalDate = LocalDate.now(),
@@ -290,7 +292,11 @@ fun ConversationScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Floaters(ui, rec, listState, askNotifications, actions)
-            Composer(composer, ui.busy, actions, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+            Column {
+                // what Elumem offers to schedule: answered by a tap, right where the thumb is
+                OfferCards(if (ui.agentPage == null) offers else emptyList(), actions, Modifier.padding(horizontal = 16.dp))
+                Composer(composer, ui.busy, actions, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+            }
         }
         BackHandler(ui.agentPage != null) { actions.openAgent(null) }
         image?.let { (m, d) -> ImageViewer(m, d, onDismiss = { image = null }) }

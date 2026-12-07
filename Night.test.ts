@@ -210,8 +210,8 @@ test("Tools: the night's reflection sees the view and the turn's context, keeps 
   expect(text).toEndWith("Now: Sunday, 2026-12-06 04:00 (America/Sao_Paulo)\n\n0|note: night reflection\n\n1|user: Think the day over.");
   // its tools: the view's, the profile, the notes, a follow-up, the list
   const names = (who: string) => Tools.list(tools, who).map((s) => s.name);
-  expect(names(agent.name)).toEqual(["zoom", "date", "profile", "self", "remind", "reminders"]);
-  expect(names("main")).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm"]);
+  expect(names(agent.name)).toEqual(["zoom", "date", "profile", "self", "remind", "reminders", "offer"]);
+  expect(names("main")).toEqual(["zoom", "date", "spawn", "tell", "profile", "self", "remind", "reminders", "unremind", "page", "pages", "event", "alarm", "offer"]);
   const signal = new AbortController().signal;
   expect(await Tools.call(tools, agent.name, "self", { section: "pensamentos", text: "Perguntar da entrevista (msg 12)." }, signal, "1")).toMatchObject({ fail: false });
   expect(Profile.load(dir, "self")).toEqual({ pensamentos: "Perguntar da entrevista (msg 12)." });
@@ -340,7 +340,7 @@ test("Server: a night runs once its user wrote, unseen, leaving notes and no mes
   // a quiet user's night: marked, no call
   expect(out.quiet).toEqual({ asks: 0, marked: true });
   // the night at work: one call of its own, shown to no one, the chat kept
-  expect(out.during).toEqual({ asks: 1, role: "night", shown: [], running: [], idle: false, tools: ["zoom", "date", "profile", "self", "remind", "reminders", "recall", "day"], mine: true });
+  expect(out.during).toEqual({ asks: 1, role: "night", shown: [], running: [], idle: false, tools: ["zoom", "date", "profile", "self", "remind", "reminders", "offer", "recall", "day"], mine: true });
   expect(out.asks[0].system).toStartWith("You are Elumem");
   expect(out.asks[0].text).toMatch(/Now: \w+day, \d{4}-\d\d-\d\d \d\d:\d\d \(America\/Sao_Paulo\)\n\nThe user's profile \(their name in the account: Maria\):\n\n## identidade\nMaria, padeira em Olinda\.\n\nYour own notes \(yours alone: the user never sees them\) are empty\.\n\n0\|note: night reflection\n\n1\|user: Think the day over\. Now: \w+day, [\d: -]+ \(America\/Sao_Paulo\)\. You last did this on \w+day, [\d: -]+: read what was said since\.$/);
   expect(out.noted.fail).toBe(false);

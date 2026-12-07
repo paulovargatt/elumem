@@ -138,6 +138,14 @@ class Translate(private val t: ChatTexts) {
             // asked of this phone (hands/Hands.kt does it): said as asked, since the call says no more than that
             "event" -> str("title")?.takeIf { it.isNotBlank() }?.let { t.s(R.string.chat_tool_event, it) } ?: t.s(R.string.chat_tool_event_bare)
             "alarm" -> str("time")?.takeIf { it.isNotBlank() }?.let { t.s(R.string.chat_tool_alarm, it) } ?: t.s(R.string.chat_tool_alarm_bare)
+            // offered, not done: its card (offers/Offers.kt) is where the person says yes or no
+            "offer" -> str("text")?.takeIf { it.isNotBlank() }?.let {
+                t.s(when (str("kind")) {
+                    "event" -> R.string.chat_tool_offer_event
+                    "alarm" -> R.string.chat_tool_offer_alarm
+                    else -> R.string.chat_tool_offer_remind
+                }, it)
+            } ?: t.s(R.string.chat_tool_offer_bare)
             "reminders" -> t.s(R.string.chat_tool_reminders)
             "unremind" -> t.s(R.string.chat_tool_unremind)
             else -> t.s(R.string.chat_tool_other, c.name) + if (c.head.isNotBlank()) ": ${c.head}" else ""

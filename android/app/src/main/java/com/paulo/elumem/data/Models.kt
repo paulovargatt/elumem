@@ -72,6 +72,42 @@ data class PhoneAsk(
 @Serializable
 data class PhoneAsks(val hands: List<PhoneAsk> = emptyList())
 
+/**
+ * One time Elumem proposes in an offer; [n] is what a tap sends back. A reminder's or an event's is the instant
+ * [at] (an all-day event's is its day's midnight in UTC, as the calendar keeps it); an alarm's is [hour]:[minute]
+ * on the phone's clock ([hour] -1 for the other kinds).
+ */
+@Serializable
+data class OfferOption(
+    val n: Int = 0, val at: Long = 0,
+    @kotlinx.serialization.SerialName("all_day") val allDay: Boolean = false,
+    val hour: Int = -1, val minute: Int = 0,
+)
+
+/**
+ * Something Elumem offers to do for a thing the user needs and gave no time for (the server's Offer.ts), by its
+ * [kind]: "remind" (a reminder), "event" (in the calendar, maybe [where]) or "alarm" (in the clock, on the [days]
+ * it repeats, 0 = Sunday; none: once). [text] is what would be scheduled; a tap on one of [options] does it, and
+ * nothing is left of the offer after [until].
+ */
+@Serializable
+data class Offer(
+    val id: Long = 0, val kind: String = "", val text: String = "", val where: String = "",
+    val days: List<Int> = emptyList(), val until: Long = 0, val options: List<OfferOption> = emptyList(),
+)
+
+/** GET /api/offers. */
+@Serializable
+data class OfferList(val offers: List<Offer> = emptyList())
+
+/** What a tap on an offer's time came to: [Done] (it is scheduled), no longer valid, or the server not reached. */
+sealed interface OfferTap {
+    data class Done(val kind: String) : OfferTap
+    /** [message] is the server's pt-BR text, ready to show. */
+    data class Gone(val message: String) : OfferTap
+    data object Offline : OfferTap
+}
+
 /** A page's document as fetched: [Ok], gone from the server, or the server not reached. */
 sealed interface PageDoc {
     data class Ok(val html: String) : PageDoc

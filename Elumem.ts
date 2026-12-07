@@ -20,7 +20,8 @@
 // one's session marked seen), then Push, then Remind (the app's
 // reminders), then Pages (the pages Elumem wrote, Pages.ts), then Senses
 // (what the phone tells, Senses.ts), then Hands (what the phone is asked
-// to do, Hands.ts), then Admin;
+// to do, Hands.ts), then Offer (what Elumem offers to do, Offer.ts), then
+// Admin;
 // none: upstream's.
 // The routes share a process's context: its gate, and the chats loaded
 // here (Billing.start's map: empty in the supervisor and in tests).
@@ -36,6 +37,7 @@ import { Night } from "./Night.ts";
 import { Pages } from "./Pages.ts";
 import { Senses } from "./Senses.ts";
 import { Hands } from "./Hands.ts";
+import { Offer } from "./Offer.ts";
 import { Remind } from "./Remind.ts";
 import { Settings } from "./Settings.ts";
 import { Usage } from "./Usage.ts";
@@ -84,7 +86,7 @@ export namespace Elumem {
     return {
       ...Billing.free(cloud),
       account : async (who) => Access.account(cloud, who),
-      http    : async (req, user) => (await Access.http(cloud, req, user, ctx)) ?? (await Push.http(cloud, req, user)) ?? (await Remind.http(cloud, req, user)) ?? (await Pages.http(req, user)) ?? (await Senses.http(req, user)) ?? (await Hands.http(req, user)) ?? (await Admin.http(cloud, req, user, ctx)),
+      http    : async (req, user) => (await Access.http(cloud, req, user, ctx)) ?? (await Push.http(cloud, req, user)) ?? (await Remind.http(cloud, req, user)) ?? (await Pages.http(req, user)) ?? (await Senses.http(req, user)) ?? (await Hands.http(req, user)) ?? (await Offer.http(cloud, req, user)) ?? (await Admin.http(cloud, req, user, ctx)),
       start   : (worker, _mine, chats) => {
         ctx.chats = chats;
         usage.start(chats);
@@ -110,6 +112,7 @@ export namespace Elumem {
       db.exec(Admin.SCHEMA);
       db.exec(Remind.SCHEMA);
       db.exec(Night.SCHEMA);
+      db.exec(Offer.SCHEMA);
       for (const [name, run] of STEPS) {
         if (db.query("select 1 from elumem_migrations where name = ?").get(name) === null) {
           run(db);

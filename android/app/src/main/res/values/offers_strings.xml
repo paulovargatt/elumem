@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- what Elumem offers to schedule (offers/Offers.kt): the card above the composer and the notification -->
+    <string name="offer_remind">Sugestão de lembrete</string>
+    <string name="offer_event">Sugestão de compromisso</string>
+    <string name="offer_alarm">Sugestão de alarme</string>
+    <string name="offer_no">Agora não</string>
+    <string name="offer_repeats">Repete: %1$s</string>
+    <string name="offer_today">Hoje</string>
+    <string name="offer_tomorrow">Amanhã</string>
+    <string-array name="offer_weekdays">
+        <item>Dom</item>
+        <item>Seg</item>
+        <item>Ter</item>
+        <item>Qua</item>
+        <item>Qui</item>
+        <item>Sex</item>
+        <item>Sáb</item>
+    </string-array>
+    <!-- what a tap came to -->
+    <string name="offer_done_remind">Pronto, lembrete marcado.</string>
+    <string name="offer_done_event">Pronto, vai para a sua agenda.</string>
+    <string name="offer_done_alarm">Pronto, criando o alarme.</string>
+    <string name="offer_offline">Sem conexão agora. Toque de novo daqui a pouco.</string>
+    <string name="offer_gone">Essa sugestão não vale mais.</string>
+    <!-- a time's button, as TalkBack says it -->
+    <string name="offer_pick">Marcar para %1$s</string>
+    <!-- the call as the chat shows it -->
+    <string name="chat_tool_offer_remind">Sugeriu um lembrete: %1$s</string>
+    <string name="chat_tool_offer_event">Sugeriu marcar na agenda: %1$s</string>
+    <string name="chat_tool_offer_alarm">Sugeriu um alarme: %1$s</string>
+    <string name="chat_tool_offer_bare">Fez uma sugestão</string>
+</resources>

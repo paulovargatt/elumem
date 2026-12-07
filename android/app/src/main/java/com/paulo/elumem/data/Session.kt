@@ -13,6 +13,7 @@ import com.paulo.elumem.push.Notifications
 import com.paulo.elumem.push.Push
 import com.paulo.elumem.push.Reminders
 import com.paulo.elumem.hands.Hands
+import com.paulo.elumem.offers.Offers
 import com.paulo.elumem.senses.Senses
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -140,6 +141,8 @@ object Session {
         runCatching { Senses.clear(ctx) }
         // nor does it do what Elumem asked of the account that left
         runCatching { Hands.clear(ctx) }
+        // nor does it show what Elumem offered to it
+        runCatching { Offers.clear(ctx) }
     }
 
     /** Tests only: forget the process-wide state (each Robolectric test has its own files). */

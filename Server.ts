@@ -42,6 +42,7 @@ import { Cloud, type Account, type User } from "./Cloud.ts";
 import { Disk } from "./Disk.ts";
 import { Mail } from "./Mail.ts";
 import { Night } from "./Night.ts";
+import { Offer } from "./Offer.ts";
 import * as Import from "./Import.ts";
 import { JOBS, Memory, PICS, type Given, type Msg as Log, type Share } from "./Memory.ts";
 import { OpenAI, TRANSCRIBER } from "./OpenAI.ts";
@@ -439,15 +440,15 @@ export namespace Chat {
   // rewrites no call's cached prefix): the time where the user is, which
   // the model has no other way to know, their profile, what the admin
   // tells of them (Brief.ts), what their phone tells (Senses.ts), how
-  // what was asked of the phone went (Hands.ts) and
-  // Elumem's own notes (Profile.ts)
+  // what was asked of the phone went (Hands.ts), how what it offered to
+  // do stands (Offer.ts) and Elumem's own notes (Profile.ts)
   export function context(chat: Chat): { text: string; mark: boolean } {
     const user = chat.acct.user;
     const tz = Remind.zone(Chat.cloud, user);
     const profile = Profile.show(Profile.load(chat.mem.dir), Chat.name(user));
     const notes = Profile.notes(Profile.load(chat.mem.dir, "self"));
     const now = Date.now();
-    const more = [Brief.show(Brief.load(chat.mem.dir)), Senses.show(Senses.load(chat.mem.dir), now, tz), Hands.show(Hands.load(chat.mem.dir), now, tz)].filter((text) => text !== "").map((text) => text + "\n\n").join("");
+    const more = [Brief.show(Brief.load(chat.mem.dir)), Senses.show(Senses.load(chat.mem.dir), now, tz), Hands.show(Hands.load(chat.mem.dir), now, tz), Offer.show(Chat.cloud, user, now, tz)].filter((text) => text !== "").map((text) => text + "\n\n").join("");
     return { text: "Now: " + Clock.now(now, tz) + " (" + tz + ")\n\n" + profile + "\n\n" + more + notes + "\n\n", mark: false };
   }
 
@@ -790,7 +791,11 @@ export namespace Chat {
     chat.socks.forEach((sock) => Chat.show(chat, sock));
     const bill = mem.pay?.("chat", String(msgs[0].id));
     const devices = Tools.opened(chat.tools).length > 0 ? [Tools.devices(chat.tools)] : [];
+    // an offer the user wrote past is closed, and how each ended is told
+    // in this call's message, once (Offer.ts)
+    Offer.wrote(Chat.cloud, chat.acct.user, Chat.last_user(chat));
     const blocks = [...view, Chat.context(chat), ...devices, Tools.at_work(chat.tools), { text: HEAD + text, mark: true }];
+    Offer.heard(Chat.cloud, chat.acct.user);
     const ask = { ...Chat.share(chat), searches: SEARCHES, server, blocks, imgs, bill };
     chat.model = chat.pick.model;
     chat.asked = true;
@@ -2030,6 +2035,7 @@ export namespace Main {
     Chat.cloud.billing.start(Main.index, (user) => Main.shard(user) === Main.index, Chat.chats);
     const again = (f: Firing) => Push.fcm(Chat.cloud, f.user, f.text, "reminder", Remind.tag(f));
     Remind.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.remind, undefined, again);
+    Offer.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index);
     if (config.NIGHT) {
       Night.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.night);
     }

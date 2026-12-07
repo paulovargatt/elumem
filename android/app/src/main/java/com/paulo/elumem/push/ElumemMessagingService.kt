@@ -5,6 +5,7 @@ import com.google.firebase.messaging.RemoteMessage
 import com.paulo.elumem.data.AppState
 import com.paulo.elumem.data.Session
 import com.paulo.elumem.hands.Hands
+import com.paulo.elumem.offers.Offers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,6 +26,8 @@ class ElumemMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         if (nudge(this, message.data)) return
+        // something Elumem offers to schedule: its own notification, with a button per time
+        if (Offers.pushed(this, message.data)) return
         val msg = PushPayload.parse(message.data, message.notification?.title, message.notification?.body) ?: return
         handle(this, msg)
     }

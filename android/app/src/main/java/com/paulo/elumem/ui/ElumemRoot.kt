@@ -87,6 +87,7 @@ import com.paulo.elumem.ui.screens.RecordingScreen
 import com.paulo.elumem.ui.screens.RemindersActions
 import com.paulo.elumem.ui.screens.RemindersScreen
 import com.paulo.elumem.hands.Hands
+import com.paulo.elumem.offers.Offers
 import com.paulo.elumem.senses.Senses
 import com.paulo.elumem.ui.screens.SettingsActions
 import com.paulo.elumem.ui.screens.SettingsSheet
@@ -274,7 +275,13 @@ private fun ConversationRoute(nav: NavHostController) {
 
     // a turn ended (or the chat just opened): it may have made, moved or cancelled a reminder, or asked this
     // phone to do something
-    LaunchedEffect(ui.busy) { if (!ui.busy) { Reminders.kick(ctx); Hands.kick(ctx) } }
+    LaunchedEffect(ui.busy) { if (!ui.busy) { Reminders.kick(ctx); Hands.kick(ctx); Offers.kick(ctx) } }
+    // what Elumem offers to schedule: its cards above the composer. One made in this turn shows as soon as its
+    // call does (a moment before the server has it, so look twice), without waiting for the turn's end
+    val offers by Offers.open.collectAsStateWithLifecycle()
+    val offered = ui.items.count { it is ChatItem.Tool && it.call?.name == "offer" }
+    LaunchedEffect(offered) { if (offered > 0) repeat(2) { delay(900); Offers.kick(ctx) } }
+    LaunchedEffect(Unit) { Offers.notices.collect { toast = it; delay(3200); toast = null } }
     // Elumem is asking right now (its tool waits a few seconds for this phone's answer, so it can say "done" and
     // mean it): look at once, and again, since the call shows here a moment before the server has the ask
     val asking = ui.items.count { it is ChatItem.Tool && it.detail == null && (it.call?.name == "event" || it.call?.name == "alarm") }
@@ -338,7 +345,10 @@ private fun ConversationRoute(nav: NavHostController) {
             override fun remove(id: String) = repo.remove(id)
             override fun openAgent(name: String?) = repo.openAgent(name)
             override fun openPage(name: String, title: String) { nav.navigate(PageRoute(name, title)) { launchSingleTop = true } }
-            override fun send(text: String, images: List<Uri>) { repo.send(text, images); sent = true }
+            // writing instead of tapping answers what was offered: its cards go, and Elumem reads the message
+            override fun send(text: String, images: List<Uri>) { repo.send(text, images); sent = true; Offers.wrote(ctx) }
+            override fun takeOffer(id: Long, n: Int, done: () -> Unit) { scope.launch { Offers.take(ctx, id, n); done() } }
+            override fun refuseOffer(id: Long) { scope.launch { Offers.refuse(ctx, id) } }
             override fun stop() { repo.stopWork() }
             override fun memory() { nav.navigate(MemoryRoute) { launchSingleTop = true } }
             override fun record() = record()
@@ -352,7 +362,7 @@ private fun ConversationRoute(nav: NavHostController) {
         }
     }
     ConversationScreen(
-        ui, actions, app = app, rec = rec, toast = toast,
+        ui, actions, app = app, rec = rec, toast = toast, offers = offers,
         // the right moment: just after the first message, when a reply is now on its way
         askNotifications = sent && !asked && !notifOn && (app?.push != false),
     )

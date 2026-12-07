@@ -3,6 +3,7 @@ package com.paulo.elumem.data
 import android.app.Application
 import androidx.room.Room
 import com.paulo.elumem.hands.Hands
+import com.paulo.elumem.offers.Offers
 import com.paulo.elumem.push.Reminders
 import com.paulo.elumem.senses.Senses
 import kotlinx.coroutines.runBlocking
@@ -21,6 +22,9 @@ internal class TestEnv {
     var sensesJob = false
     /** Hands: times the phone was told to look for what Elumem asked of it. */
     var handsKicked = 0
+    /** Offers: times the list was asked for in the background, and what a tap came to as said off the chat. */
+    var offersKicked = 0
+    val offerSaid = ArrayList<String>()
 
     init {
         Session.reset()
@@ -37,6 +41,10 @@ internal class TestEnv {
         // what Elumem asks the phone to do: only when a test looks
         Hands.reset()
         Hands.background = { handsKicked++ }
+        // what Elumem offers to schedule: fetched only when a test looks, and nothing pops up
+        Offers.reset()
+        Offers.background = { offersKicked++ }
+        Offers.toast = { _, text -> offerSaid += text }
         runBlocking { Session.setServer(ctx, server.url("/").toString()) }
     }
 
@@ -49,6 +57,7 @@ internal class TestEnv {
         OutboxDb.use(null)
         Senses.reset()
         Hands.reset()
+        Offers.reset()
         Session.reset()
         Api.reset()
     }

@@ -20,10 +20,12 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.paulo.elumem.MainActivity
 import com.paulo.elumem.R
+import com.paulo.elumem.data.Offer
+import com.paulo.elumem.offers.Offers
 
 /**
- * Notification channels, the one "conversation" notification of Elumem's replies, and a notification per reminder
- * (when to show one, and what its buttons do, is Reminders').
+ * Notification channels, the one "conversation" notification of Elumem's replies, a notification per reminder
+ * (when to show one, and what its buttons do, is Reminders') and one per offer (Offers').
  */
 object Notifications {
     const val CHANNEL_REPLIES = "replies"
@@ -45,6 +47,8 @@ object Notifications {
     private const val SHORTCUT = "chat"
     private const val KEEP = 8
     internal const val TAG_REMINDER = "elumem-reminder"
+    /** Same tag as the server's FCM notification of an offer (Push.ts: "elumem-offer-<id>"). */
+    internal const val TAG_OFFER = "elumem-offer"
 
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
@@ -127,6 +131,55 @@ object Notifications {
     fun clearReminders(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         nm.activeNotifications.filter { it.tag?.startsWith(TAG_REMINDER) == true }.forEach { nm.cancel(it.tag, it.id) }
+    }
+
+    /** The tag of the notification of the offer [id]: the server's own for it (Push.ts). Its id is 0. */
+    internal fun offerTag(id: Long) = "$TAG_OFFER-$id"
+
+    /**
+     * Something Elumem offers to schedule (offers/Offers.kt): a notification of its own, with a button for each
+     * time it proposes (two at most) and "Agora não"; a tap on it opens the chat, where its card is. It leaves by
+     * itself when the offer no longer stands. False if notifications are off.
+     */
+    @SuppressLint("MissingPermission") // checked in allowed()
+    fun showOffer(ctx: Context, offer: Offer, title: String, now: Long = System.currentTimeMillis()): Boolean {
+        if (!allowed(ctx)) return false
+        val open = PendingIntent.getActivity(
+            ctx, 0, openChatIntent(ctx), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val detail = Offers.detail(ctx, offer)
+        val b = NotificationCompat.Builder(ctx, CHANNEL_REMINDERS)
+        offer.options.take(2).forEach { b.addAction(0, Offers.label(ctx, offer, it, now), Offers.action(ctx, offer, it.n)) }
+        b.addAction(0, ctx.getString(R.string.offer_no), Offers.refusal(ctx, offer.id))
+        if (offer.until > now) b.setTimeoutAfter(offer.until - now)
+        val n = b
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(ctx, R.color.elumem_accent))
+            .setContentTitle(title)
+            .setContentText(offer.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (detail.isEmpty()) offer.text else offer.text + "\n" + detail))
+            .setWhen(now)
+            .setShowWhen(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(ctx).notify(offerTag(offer.id), ID, n)
+        return true
+    }
+
+    /** Takes an offer's notification away (answered, or closed). */
+    fun clearOffer(ctx: Context, id: Long) {
+        NotificationManagerCompat.from(ctx).cancel(offerTag(id), ID)
+    }
+
+    /** Only the offers in [ids] stay on screen: the others were answered elsewhere, or are past (none: sign-out). */
+    fun keepOffers(ctx: Context, ids: Set<Long>) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        nm.activeNotifications
+            .filter { it.tag?.startsWith("$TAG_OFFER-") == true && it.tag.removePrefix("$TAG_OFFER-").toLongOrNull() !in ids }
+            .forEach { nm.cancel(it.tag, it.id) }
     }
 
     /** The user replied from the notification: show it there (stops the reply spinner). */

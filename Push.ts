@@ -40,10 +40,12 @@ import { Settings } from "./Settings.ts";
 
 export type PushResult = { token: string; ok: boolean; status: number; error?: string };
 
-// what a push is: a turn's last message, a reminder come due, or a word
-// to the app that something waits for it to do (Hands.ts): that one shows
-// nothing, and an app that doesn't know it drops it (no body)
-export type PushType = "reply" | "reminder" | "hands";
+// what a push is: a turn's last message, a reminder come due, an offer
+// of Elumem's with its times as data, so the app shows a button for each
+// (Offer.ts), or a word to the app that something waits for it to do
+// (Hands.ts): that one shows nothing, and an app that doesn't know it
+// drops it (no body)
+export type PushType = "reply" | "reminder" | "hands" | "offer";
 
 // a service account's fields the sender uses
 type Account = { project_id: string; private_key_id: string; private_key: string; client_email: string; token_uri: string };
@@ -202,13 +204,13 @@ end;
   }
 
   // a message to every phone of the user's, not waited for (Chat.phone,
-  // Chat.remind)
-  export function fcm(cloud: { db: Database }, user: string, text: string, type: PushType = "reply", more: Record<string, string> = {}): void {
+  // Chat.remind, Offer.push); title: its own, else its type's
+  export function fcm(cloud: { db: Database }, user: string, text: string, type: PushType = "reply", more: Record<string, string> = {}, title: string | null = null): void {
     try {
       if (Settings.get().fcm.service_account === "") {
         return;
       }
-      Push.send(cloud, user, type === "reminder" ? REMINDER : "Elumem", text, type, more).then(
+      Push.send(cloud, user, title ?? (type === "reminder" ? REMINDER : "Elumem"), text, type, more).then(
         (results) => results.filter((r) => !r.ok && r.status === 0).forEach((r) => console.error("push: fcm " + r.token + ": " + r.error)),
         (err) => console.error("push: fcm: " + (err?.message ?? err)),
       );
@@ -270,7 +272,8 @@ end;
   // while a phone is away, and share one notification; a reminder does
   // neither (its own tag, by its time), on the app's `reminders` channel.
   // `more`: a reminder's firing (Remind.tag: rid, due, fid), carried as
-  // data and made its tag, so one pushed again replaces itself
+  // data and made its tag, so one pushed again replaces itself; or an
+  // offer's id and times (Offer.push: oid, kind, opts), its tag by its id
   export function message(token: string, title: string, body: string, style: "notification" | "data", type: PushType = "reply", more: Record<string, string> = {}): object {
     const at = String(Date.now());
     if (type === "hands") {
@@ -281,7 +284,9 @@ end;
     if (style === "data") {
       return { message: { token, data, android } };
     }
-    const shown = type === "reply" ? { channel_id: "replies", tag: "elumem-chat" } : { channel_id: "reminders", tag: "elumem-reminder-" + (more.rid === undefined ? at : more.rid + "-" + more.due) };
+    const shown = type === "reply" ? { channel_id: "replies", tag: "elumem-chat" }
+      : type === "offer" ? { channel_id: "reminders", tag: "elumem-offer-" + (more.oid ?? at) }
+      : { channel_id: "reminders", tag: "elumem-reminder-" + (more.rid === undefined ? at : more.rid + "-" + more.due) };
     android.notification = { ...shown, click_action: "OPEN_CHAT" };
     return { message: { token, notification: { title, body }, data, android } };
   }

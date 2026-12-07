@@ -187,6 +187,33 @@ object Api {
         return status != null && status < 500 && status !in BUSY
     }
 
+    /** GET /api/offers: what Elumem offered to do and waits for a tap; null when the server can't be reached or refuses. */
+    suspend fun offers(ctx: Context): List<Offer>? = runCatching {
+        call(ctx, Request.Builder().url(url(ctx, "api/offers")).build()).use {
+            if (!it.isSuccessful) return null
+            json.decodeFromString(OfferList.serializer(), it.body.string()).offers
+        }
+    }.getOrNull()
+
+    /** A tap on time [n] of the offer [id]: the server schedules it, or says why not. */
+    suspend fun offerTake(ctx: Context, id: Long, n: Int): OfferTap = runCatching {
+        val body = buildJsonObject { put("id", id); put("pick", n) }.toString()
+        call(ctx, Request.Builder().url(url(ctx, "api/offers/take")).post(body.toRequestBody(JSON)).build()).use {
+            val text = it.body.string()
+            when {
+                it.isSuccessful -> OfferTap.Done(runCatching { json.decodeFromString(Took.serializer(), text).kind }.getOrDefault(""))
+                it.code == 409 || it.code == 400 -> OfferTap.Gone(errorOf(text) ?: ctx.getString(R.string.offer_gone))
+                else -> OfferTap.Offline
+            }
+        }
+    }.getOrDefault(OfferTap.Offline)
+
+    /** "Agora não" to the offer [id]. True once the server has answered, whatever it said; false when it wasn't reached ([BUSY] too). */
+    suspend fun offerRefuse(ctx: Context, id: Long): Boolean {
+        val status = postStatus(ctx, "api/offers/refuse", buildJsonObject { put("id", id) }.toString())
+        return status != null && status < 500 && status !in BUSY
+    }
+
     /**
      * The server's "voice" act: the recording in, its transcription out ("" if nothing was heard).
      * Pass a stable [id] when retrying: the server answers a repeated id from its record, without transcribing again.
@@ -290,6 +317,7 @@ object Api {
         val projectId: String = "", val gcmSenderId: String = "", val applicationId: String = "",
         val apiKey: String = "", val storageBucket: String? = null, val version: String = "",
     )
+    @Serializable private data class Took(val kind: String = "")
     @Serializable internal data class Answer(val error: String? = null, val status: Int? = null, val text: String? = null)
 }
 

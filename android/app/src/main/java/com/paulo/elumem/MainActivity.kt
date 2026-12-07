@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.animation.doOnEnd
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.paulo.elumem.offers.Offers
 import com.paulo.elumem.push.Notifications
 import com.paulo.elumem.ui.ElumemRoot
 import com.paulo.elumem.ui.theme.ElumemTheme
@@ -56,9 +57,16 @@ class MainActivity : ComponentActivity() {
         route(intent)
     }
 
-    /** A tap on a reply notification (ours: extra open=chat; the server's: action OPEN_CHAT) opens the chat. */
+    /**
+     * A tap on a reply notification (ours: extra open=chat; the server's: action OPEN_CHAT) opens the chat. So does
+     * a time's button of an offer's notification that needs the app in front, which is then told to the server.
+     */
     private fun route(intent: Intent?) {
         if (intent == null) return
+        if (Offers.tapped(this, intent)) {
+            openChat.tryEmit(Unit)
+            return
+        }
         if (intent.action == Notifications.ACTION_OPEN_CHAT || intent.getStringExtra(Notifications.EXTRA_OPEN) == Notifications.OPEN_CHAT) {
             openChat.tryEmit(Unit)
         }

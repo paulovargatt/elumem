@@ -112,6 +112,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- the buttons of an offer's notification (explicit intents) -->
+        <receiver
+            android:name=".offers.OfferReceiver"
+            android:exported="false" />
+
         <!-- system-shown FCM notifications (server "notification" style) -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"

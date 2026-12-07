@@ -6,6 +6,7 @@ import com.paulo.elumem.data.AppState
 import com.paulo.elumem.data.Outbox
 import com.paulo.elumem.data.Session
 import com.paulo.elumem.hands.Hands
+import com.paulo.elumem.offers.Offers
 import com.paulo.elumem.push.Notifications
 import com.paulo.elumem.push.Push
 import com.paulo.elumem.push.Reminders
@@ -45,6 +46,8 @@ class ElumemApp : Application() {
                     Reminders.kick(app)
                     Senses.kick(app)
                     Hands.kick(app)
+                    // and it may have offered something meanwhile (its night, or another phone's chat)
+                    Offers.kick(app)
                 }
             }
         }
@@ -59,6 +62,8 @@ class ElumemApp : Application() {
                     Senses.kick(app)
                     // and Elumem may have asked for something only an app in front can do (an alarm)
                     Hands.kick(app)
+                    // and it may have offered something meanwhile (its night, or another phone's chat)
+                    Offers.kick(app)
                 }
             }
         }

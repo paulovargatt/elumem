@@ -45,8 +45,8 @@ android {
         applicationId = "com.paulo.elumem"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // the server the app talks to; override with -PelumemServer=https://... (debug: the emulator's host)
         buildConfigField("String", "SERVER", "\"" + (elumemServer ?: "http://10.0.2.2:8788") + "\"")
