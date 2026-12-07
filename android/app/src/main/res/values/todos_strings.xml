@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the pending list Elumem keeps (the server's Todo.ts; ui/screens/TodosScreen.kt) -->
+    <string name="settings_todos">Pendências</string>
+    <string name="settings_todos_hint">O que você ficou de fazer</string>
+    <string name="todos_title">Pendências</string>
+    <string name="todos_empty_title">Nada pendente</string>
+    <string name="todos_empty_body">Quando você disser na conversa que precisa fazer alguma coisa, o Elumem anota aqui.</string>
+    <string name="todos_offline">Sem conexão com o servidor.</string>
+    <string name="todos_done">Marcar como feita</string>
+    <string name="chat_tool_todo">Anotou nas pendências: %1$s</string>
+    <string name="chat_tool_todo_bare">Anotou nas pendências</string>
+    <string name="chat_tool_done">Tirou das pendências</string>
+</resources>

@@ -170,8 +170,23 @@ object Api {
     suspend fun pageDelete(ctx: Context, name: String): Boolean =
         postOk(ctx, "api/pages/delete", buildJsonObject { put("name", name) }.toString())
 
+    /** GET /api/todos: what is pending, the oldest first; null when the server can't be reached or refuses. */
+    suspend fun todos(ctx: Context): List<Todo>? = runCatching {
+        call(ctx, Request.Builder().url(url(ctx, "api/todos")).build()).use {
+            if (!it.isSuccessful) return null
+            json.decodeFromString(TodoList.serializer(), it.body.string()).todos
+        }
+    }.getOrNull()
+
+    /** POST /api/todos/done: the person ticked an item. */
+    suspend fun todoDone(ctx: Context, id: Long): Boolean =
+        postOk(ctx, "api/todos/done", buildJsonObject { put("id", id) }.toString())
+
     /** POST /api/senses: what the phone tells by itself (the city, the calendar's next days), or to forget them. */
     suspend fun senses(ctx: Context, body: String): Boolean = postOk(ctx, "api/senses", body)
+
+    /** POST /api/heard: what the phone overheard on WhatsApp since it last told, or to forget it all. */
+    suspend fun heard(ctx: Context, body: String): Boolean = postOk(ctx, "api/heard", body)
 
     /** GET /api/hands: what Elumem asked this phone to do and nobody did yet; null when the server can't be reached or refuses. */
     suspend fun hands(ctx: Context): List<PhoneAsk>? = runCatching {

@@ -90,7 +90,8 @@ export type Skill = { specs: Spec[]; night: Spec[]; call: (name: string, args: a
 
 // what the server does for agents (report: work stopped stays unanswered;
 // pick: the chat's pick; halt: what stops its turn; skills: none, or the
-// tools it adds; context: none, or what a turn's message starts with)
+// tools it adds; context: none, or what a turn's message starts with,
+// night: with what only the night's reflection reads)
 type Hooks = {
   push   : (agent: Agent, kind: Kind, text: string) => void;
   on     : (agent: Agent, ev: Event) => void;
@@ -99,7 +100,7 @@ type Hooks = {
   pick   : () => Pick;
   halt   : () => AbortSignal;
   skills?: Skill;
-  context?: () => Block;
+  context?: (night?: boolean) => Block;
 };
 
 // the tools: what pays the calls (none: the vendors' keys); where its
@@ -644,7 +645,7 @@ export namespace Tools {
         return { ...run, system, blocks: [...agent.view, log], searches: 0, server, bill };
       }
       case "night": {
-        const context = tools.hooks.context?.();
+        const context = tools.hooks.context?.(true);
         const blocks = [...agent.view, ...(context === undefined ? [] : [context]), log];
         return { ...run, system: Tools.system(NIGHT), blocks, searches: 0, server, bill };
       }

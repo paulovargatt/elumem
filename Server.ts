@@ -52,6 +52,9 @@ import { Brief } from "./Brief.ts";
 import { Profile } from "./Profile.ts";
 import { Senses } from "./Senses.ts";
 import { Hands } from "./Hands.ts";
+import { Heard } from "./Heard.ts";
+import { Morning } from "./Morning.ts";
+import { Todo } from "./Todo.ts";
 import { IGNORED, Remind, type Firing, type Reminder } from "./Remind.ts";
 import { Skills } from "./Skills.ts";
 import { MASTER, SEARCHES, Tools, type Agent, type Live, type Moved as Kit } from "./Tools.ts";
@@ -187,12 +190,18 @@ const AGENDA     = "[Agenda]\n";
 // how far back the user's last message is looked for (Chat.last_user)
 const LOOK       = 500;
 // the night reflection's task (Chat.night): the time now where the user
-// is, and when it last ran; what each one running resolves as it ends,
-// by user
+// is, and when it last ran; what each one running resolves as it ends
+// (whether it ended well), by user
 const NIGHT_TASK = "Think the day over. Now: {now}. {last}";
 const NIGHT_LAST = "You last did this on {at}: read what was said since.";
 const NIGHT_NONE = "This is your first night with this user: read the whole view.";
-const NIGHTS     = new Map<string, () => void>();
+const NIGHTS     = new Map<string, (ok: boolean) => void>();
+// what a user's phone overheard (Heard.ts) and their night at work reads:
+// its newest message's number, by user. A night runs for it alone, the
+// user having written nothing since the last, only while they wrote
+// within HEARD_IDLE: a phone left listening wakes nobody for good
+const HEARD      = new Map<string, number>();
+const HEARD_IDLE = 7 * 864e5;
 // a goal's check (Chat.check): its own system prompt (Unii's, which says
 // a call is a turn or a compaction, made the model summarize the chat
 // instead of answering), asked after the chat (the view, its latest
@@ -377,7 +386,7 @@ export namespace Chat {
       pick   : () => chat.pick,
       halt   : () => chat.halt.signal,
       skills : Skills.of(cloud, user.id, dir, mem),
-      context: () => Chat.context(chat),
+      context: (night) => Chat.context(chat, night === true),
     }, moved?.tools.key);
     const wallet = cloud.billing.wallet({
       user  : user.id,
@@ -441,14 +450,19 @@ export namespace Chat {
   // the model has no other way to know, their profile, what the admin
   // tells of them (Brief.ts), what their phone tells (Senses.ts), how
   // what was asked of the phone went (Hands.ts), how what it offered to
-  // do stands (Offer.ts) and Elumem's own notes (Profile.ts)
-  export function context(chat: Chat): { text: string; mark: boolean } {
+  // do stands (Offer.ts), their pending list (Todo.ts), a morning
+  // message that was not sent (Morning.ts) and Elumem's own notes
+  // (Profile.ts). night: for the night's reflection, which reads its last
+  // morning messages instead, and alone also what their phone overheard
+  // (Heard.ts), up to the message its night started with
+  export function context(chat: Chat, night = false): { text: string; mark: boolean } {
     const user = chat.acct.user;
     const tz = Remind.zone(Chat.cloud, user);
     const profile = Profile.show(Profile.load(chat.mem.dir), Chat.name(user));
     const notes = Profile.notes(Profile.load(chat.mem.dir, "self"));
     const now = Date.now();
-    const more = [Brief.show(Brief.load(chat.mem.dir)), Senses.show(Senses.load(chat.mem.dir), now, tz), Hands.show(Hands.load(chat.mem.dir), now, tz), Offer.show(Chat.cloud, user, now, tz)].filter((text) => text !== "").map((text) => text + "\n\n").join("");
+    const heard = night ? Heard.show(Heard.load(chat.mem.dir), now, tz, HEARD.get(user) ?? 0) : "";
+    const more = [Brief.show(Brief.load(chat.mem.dir)), Senses.show(Senses.load(chat.mem.dir), now, tz), Hands.show(Hands.load(chat.mem.dir), now, tz), Offer.show(Chat.cloud, user, now, tz), Todo.show(Todo.load(chat.mem.dir), now, tz), Morning.show(Chat.cloud, user, now, tz, night), heard].filter((text) => text !== "").map((text) => text + "\n\n").join("");
     return { text: "Now: " + Clock.now(now, tz) + " (" + tz + ")\n\n" + profile + "\n\n" + more + notes + "\n\n", mark: false };
   }
 
@@ -515,9 +529,39 @@ export namespace Chat {
     });
   }
 
+  // a morning message come due (Morning.ts), once its user's chat is
+  // here: taken (Morning.claim: said once), then said as the night wrote
+  // it, a message of Elumem's in the chat and a push to the user's
+  // phones, with no call. Nothing as this process gives its chats away:
+  // the process they go to finds it due
+  export async function morning(m: Morning): Promise<void> {
+    await Main.here(m.user);
+    const member = Access.member(Chat.cloud, m.user);
+    const chat = member === null ? null : Chat.open({ id: member.id, name: member.login });
+    if (chat === null || !Morning.claim(Chat.cloud, m)) {
+      return;
+    }
+    Chat.hold(chat, () => {
+      // a chat that ended or moved while a post held this logs nothing
+      // here: the phones are told all the same
+      const here = Chat.chats.get(chat.acct.user) === chat;
+      chat.posts += 1;
+      if (here) {
+        Chat.push(chat, null, "unii", m.text);
+      }
+      Cloud.push(Chat.cloud, m.user, m.text);
+      Push.fcm(Chat.cloud, m.user, m.text);
+      chat.posts -= 1;
+      Chat.change(chat);
+    });
+  }
+
   // a user's night (Night.ts), once their chat is here: Elumem thinks
   // the day over (Tools.night), if the user wrote since the night before
-  // and may spend; done once that ends. Left for the next look (unmarked)
+  // (or their phone overheard something for it, and they wrote of late)
+  // and may spend; done once that ends. What the phone overheard is read
+  // by that night and then dropped (Heard.forget), unless it ended badly:
+  // then the next night reads it. Left for the next look (unmarked)
   // while a turn or an import runs; nothing as this process gives its
   // chats away
   export async function night(user: string): Promise<void> {
@@ -529,24 +573,34 @@ export namespace Chat {
     }
     const last = Night.last(Chat.cloud, user);
     Night.mark(Chat.cloud, user);
-    if (Chat.last_user(chat) <= last || Chat.cloud.billing.refuse(user, 0) !== null) {
+    const now = Date.now();
+    const wrote = Chat.last_user(chat);
+    const heard = Heard.top(Heard.load(chat.mem.dir), now);
+    const quiet = wrote <= last && (heard === 0 || now - wrote > HEARD_IDLE);
+    if (quiet || Chat.cloud.billing.refuse(user, 0) !== null) {
       Chat.free(chat);
       return;
     }
     const tz = Remind.zone(Chat.cloud, user);
     const then = last === 0 ? NIGHT_NONE : NIGHT_LAST.replace("{at}", () => Clock.now(last, tz));
-    const task = NIGHT_TASK.replace("{now}", () => Clock.now(Date.now(), tz) + " (" + tz + ")").replace("{last}", () => then);
-    const ended = new Promise<void>((done) => NIGHTS.set(user, done));
+    const task = NIGHT_TASK.replace("{now}", () => Clock.now(now, tz) + " (" + tz + ")").replace("{last}", () => then);
+    const ended = new Promise<boolean>((done) => NIGHTS.set(user, done));
+    HEARD.set(user, heard);
     chat.posts += 1;
     const why = await Tools.night(chat.tools, task).catch((err) => String(err?.message ?? err));
     chat.posts -= 1;
     Chat.change(chat);
     if (why !== null) {
       NIGHTS.delete(user);
+      HEARD.delete(user);
       console.error("night: user " + user + ": " + why);
       return;
     }
-    await ended;
+    const ok = await ended;
+    HEARD.delete(user);
+    if (ok && heard > 0) {
+      Heard.forget(chat.mem.dir, heard);
+    }
   }
 
   // what every call of the chat starts with, a summary's too: its system
@@ -794,8 +848,11 @@ export namespace Chat {
     // an offer the user wrote past is closed, and how each ended is told
     // in this call's message, once (Offer.ts)
     Offer.wrote(Chat.cloud, chat.acct.user, Chat.last_user(chat));
+    // so is a morning message they wrote before the hour of (Morning.ts)
+    Morning.wrote(Chat.cloud, chat.acct.user, Chat.last_user(chat));
     const blocks = [...view, Chat.context(chat), ...devices, Tools.at_work(chat.tools), { text: HEAD + text, mark: true }];
     Offer.heard(Chat.cloud, chat.acct.user);
+    Morning.heard(Chat.cloud, chat.acct.user);
     const ask = { ...Chat.share(chat), searches: SEARCHES, server, blocks, imgs, bill };
     chat.model = chat.pick.model;
     chat.asked = true;
@@ -960,7 +1017,8 @@ export namespace Chat {
     Chat.unanswered(chat, agent);
     Chat.live(chat, agent, []);
     if (agent.role.$ === "night") {
-      NIGHTS.get(chat.acct.user)?.();
+      // one that was stopped, or whose last call failed, read nothing for good
+      NIGHTS.get(chat.acct.user)?.(!stopped && !(agent.replies.at(-1) ?? "failed: ").startsWith("failed: "));
       NIGHTS.delete(chat.acct.user);
       Chat.change(chat);
       return;
@@ -2036,6 +2094,7 @@ export namespace Main {
     const again = (f: Firing) => Push.fcm(Chat.cloud, f.user, f.text, "reminder", Remind.tag(f));
     Remind.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.remind, undefined, again);
     Offer.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index);
+    Morning.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.morning);
     if (config.NIGHT) {
       Night.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.night);
     }

@@ -14,6 +14,7 @@ import com.paulo.elumem.push.Push
 import com.paulo.elumem.push.Reminders
 import com.paulo.elumem.hands.Hands
 import com.paulo.elumem.offers.Offers
+import com.paulo.elumem.senses.Heard
 import com.paulo.elumem.senses.Senses
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -139,6 +140,8 @@ object Session {
         runCatching { Reminders.clear(ctx) }
         // nor does this phone go on telling where it is and what its calendar holds
         runCatching { Senses.clear(ctx) }
+        // nor telling what reaches it on WhatsApp
+        runCatching { Heard.clear(ctx) }
         // nor does it do what Elumem asked of the account that left
         runCatching { Hands.clear(ctx) }
         // nor does it show what Elumem offered to it

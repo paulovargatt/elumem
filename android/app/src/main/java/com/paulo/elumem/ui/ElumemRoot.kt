@@ -2,6 +2,7 @@ package com.paulo.elumem.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -34,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +72,7 @@ import com.paulo.elumem.data.Outbox
 import com.paulo.elumem.data.Page
 import com.paulo.elumem.data.PageDoc
 import com.paulo.elumem.data.Session
+import com.paulo.elumem.data.Todo
 import com.paulo.elumem.data.VoiceProgress
 import com.paulo.elumem.push.Reminders
 import com.paulo.elumem.ui.screens.ConversationActions
@@ -86,9 +89,14 @@ import com.paulo.elumem.ui.screens.RecordingActions
 import com.paulo.elumem.ui.screens.RecordingScreen
 import com.paulo.elumem.ui.screens.RemindersActions
 import com.paulo.elumem.ui.screens.RemindersScreen
+import com.paulo.elumem.ui.screens.TodosActions
+import com.paulo.elumem.ui.screens.TodosScreen
 import com.paulo.elumem.hands.Hands
 import com.paulo.elumem.offers.Offers
+import com.paulo.elumem.senses.Heard
+import com.paulo.elumem.senses.HeardService
 import com.paulo.elumem.senses.Senses
+import com.paulo.elumem.ui.components.GlassDialog
 import com.paulo.elumem.ui.screens.SettingsActions
 import com.paulo.elumem.ui.screens.SettingsSheet
 import com.paulo.elumem.ui.screens.SignInScreen
@@ -107,6 +115,7 @@ import kotlinx.serialization.Serializable
 @Serializable object MemoryRoute
 @Serializable object RemindersRoute
 @Serializable object PagesRoute
+@Serializable object TodosRoute
 /** A page Elumem wrote, by its name; [title] is for the bar while it is fetched. */
 @Serializable data class PageRoute(val name: String, val title: String)
 
@@ -176,11 +185,11 @@ private fun SignedIn(openChat: Flow<Unit>) {
             ) {
                 composable<ChatRoute>(
                     exitTransition = {
-                        val pushed = targetState.destination.let { it.hasRoute<MemoryRoute>() || it.hasRoute<RemindersRoute>() || it.hasRoute<PagesRoute>() || it.hasRoute<PageRoute>() }
+                        val pushed = targetState.destination.let { it.hasRoute<MemoryRoute>() || it.hasRoute<RemindersRoute>() || it.hasRoute<TodosRoute>() || it.hasRoute<PagesRoute>() || it.hasRoute<PageRoute>() }
                         if (!reduced && pushed) NavMotion.recede() else NavMotion.fadeAway()
                     },
                     popEnterTransition = {
-                        val popped = initialState.destination.let { it.hasRoute<MemoryRoute>() || it.hasRoute<RemindersRoute>() || it.hasRoute<PagesRoute>() || it.hasRoute<PageRoute>() }
+                        val popped = initialState.destination.let { it.hasRoute<MemoryRoute>() || it.hasRoute<RemindersRoute>() || it.hasRoute<TodosRoute>() || it.hasRoute<PagesRoute>() || it.hasRoute<PageRoute>() }
                         if (!reduced && popped) NavMotion.comeBack() else NavMotion.fadeInto()
                     },
                 ) {
@@ -213,6 +222,12 @@ private fun SignedIn(openChat: Flow<Unit>) {
                 ) {
                     CompositionLocalProvider(LocalDestinationScope provides this) { PagesRoute(nav) }
                 }
+                composable<TodosRoute>(
+                    enterTransition = { if (reduced) NavMotion.fadeInto() else NavMotion.pushIn() },
+                    popExitTransition = { if (reduced) NavMotion.fadeAway() else NavMotion.popOut() },
+                ) {
+                    CompositionLocalProvider(LocalDestinationScope provides this) { TodosRoute(nav) }
+                }
                 composable<PageRoute>(
                     enterTransition = { if (reduced) NavMotion.fadeInto() else NavMotion.pushIn() },
                     popExitTransition = { if (reduced) NavMotion.fadeAway() else NavMotion.popOut() },
@@ -235,6 +250,15 @@ private fun openAppSettings(ctx: Context) {
 
 private fun openNotificationSettings(ctx: Context) {
     ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** Android's "acesso a notificações": this app's own switch where the system has such a screen, else the list of apps. */
+private fun openListenerSettings(ctx: Context) {
+    val own = if (Build.VERSION.SDK_INT < 30) null else Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(ctx, HeardService::class.java).flattenToString())
+    for (intent in listOfNotNull(own, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) {
+        if (runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    }
 }
 
 /** Starts a recording (asking for the microphone first when needed) and opens Gravando. */
@@ -272,6 +296,11 @@ private fun ConversationRoute(nav: NavHostController) {
     val reminders by Reminders.list(ctx).collectAsStateWithLifecycle()
     val senses by Senses.choice(ctx).collectAsStateWithLifecycle()
     val sensesDenied = stringResource(R.string.senses_denied)
+    // what the phone overhears on WhatsApp: turning it on explains first, then sends the person to Android's own
+    // screen (no dialog of the system's grants this), and it is on once they come back having allowed it
+    val heard by Heard.on(ctx).collectAsStateWithLifecycle()
+    var heardAsk by remember { mutableStateOf(false) }
+    var heardWanted by rememberSaveable { mutableStateOf(false) }
 
     // a turn ended (or the chat just opened): it may have made, moved or cancelled a reminder, or asked this
     // phone to do something
@@ -295,6 +324,10 @@ private fun ConversationRoute(nav: NavHostController) {
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             notifOn = notificationsGranted(ctx)
+            if (heardWanted) {
+                heardWanted = false
+                if (Heard.allowed(ctx)) Heard.set(ctx, true) else toast = sensesDenied
+            }
             app = Api.app(ctx)
         }
     }
@@ -372,6 +405,7 @@ private fun ConversationRoute(nav: NavHostController) {
         object : SettingsActions {
             override fun notifications() { if (notifOn) openNotificationSettings(ctx) else askNotifications() }
             override fun reminders() { settings = false; nav.navigate(RemindersRoute) { launchSingleTop = true } }
+            override fun todos() { settings = false; nav.navigate(TodosRoute) { launchSingleTop = true } }
             override fun pages() { settings = false; nav.navigate(PagesRoute) { launchSingleTop = true } }
             override fun place() = when {
                 senses.place -> { scope.launch { Senses.setPlace(ctx, false) }; Unit }
@@ -383,11 +417,21 @@ private fun ConversationRoute(nav: NavHostController) {
                 Senses.granted(ctx, Manifest.permission.READ_CALENDAR) -> { scope.launch { Senses.setCalendar(ctx, true) }; Unit }
                 else -> calendarLauncher.launch(Manifest.permission.READ_CALENDAR)
             }
+            override fun whatsapp() = when {
+                heard -> { scope.launch { Heard.set(ctx, false) }; Unit }
+                Heard.allowed(ctx) -> { scope.launch { Heard.set(ctx, true) }; Unit }
+                else -> { heardAsk = true }
+            }
             override fun signOut() { settings = false; scope.launch { Session.signOut(ctx) } }
             override fun dismiss() { settings = false }
         },
         reminders = reminders?.reminders?.size,
         senses = senses,
+        heard = heard,
+    )
+    if (heardAsk) GlassDialog(
+        stringResource(R.string.heard_ask_title), stringResource(R.string.heard_ask_body), stringResource(R.string.heard_ask_go),
+        onConfirm = { heardAsk = false; heardWanted = true; openListenerSettings(ctx) }, onDismiss = { heardAsk = false },
     )
 }
 
@@ -404,6 +448,34 @@ private fun RemindersRoute(nav: NavHostController) {
         object : RemindersActions {
             override fun back() { nav.popBackStack() }
             override fun cancel(id: Long) { scope.launch { offline = !Reminders.cancel(ctx, id) } }
+        },
+    )
+}
+
+/**
+ * Pendências: the list Elumem keeps, fetched as the screen opens. A tick takes the item off the screen at once,
+ * then tells the server; the list read back after it is what stands (one the server didn't hear of comes back).
+ */
+@Composable
+private fun TodosRoute(nav: NavHostController) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var todos by remember { mutableStateOf<List<Todo>?>(null) }
+    var offline by remember { mutableStateOf(false) }
+    suspend fun load() {
+        val got = Api.todos(ctx)
+        offline = got == null
+        if (got != null) todos = got
+    }
+    LaunchedEffect(Unit) { load() }
+    TodosScreen(
+        todos, offline,
+        object : TodosActions {
+            override fun back() { nav.popBackStack() }
+            override fun done(id: Long) {
+                todos = todos?.filterNot { it.id == id }
+                scope.launch { Api.todoDone(ctx, id); load() }
+            }
         },
     )
 }

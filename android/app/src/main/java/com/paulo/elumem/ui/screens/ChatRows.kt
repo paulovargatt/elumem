@@ -584,6 +584,7 @@ private fun toolIcon(name: String?, label: String): ImageVector = when (name) {
     "spawn", "tell" -> LumenIcons.Agent
     "read", "write", "edit", "page", "pages" -> LumenIcons.File
     "date" -> LumenIcons.Calendar
+    "todo", "done" -> LumenIcons.Check
     null -> when {
         label.startsWith("Consultou a memória") || label.startsWith("Leu a conversa") -> LumenIcons.Layers
         label.startsWith("Buscou na web") || label.startsWith("Abriu a página") -> LumenIcons.Globe

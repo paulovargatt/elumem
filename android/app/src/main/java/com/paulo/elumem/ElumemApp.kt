@@ -10,6 +10,7 @@ import com.paulo.elumem.offers.Offers
 import com.paulo.elumem.push.Notifications
 import com.paulo.elumem.push.Push
 import com.paulo.elumem.push.Reminders
+import com.paulo.elumem.senses.Heard
 import com.paulo.elumem.senses.Senses
 import com.paulo.elumem.ui.theme.LumenMode
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +46,7 @@ class ElumemApp : Application() {
                     runCatching { Reminders.rearm(app) }
                     Reminders.kick(app)
                     Senses.kick(app)
+                    Heard.kick(app)
                     Hands.kick(app)
                     // and it may have offered something meanwhile (its night, or another phone's chat)
                     Offers.kick(app)
@@ -60,6 +62,8 @@ class ElumemApp : Application() {
                     Reminders.kick(app)
                     // and the phone may be somewhere else by now
                     Senses.kick(app)
+                    // and what it overheard meanwhile need not wait for its job
+                    Heard.kick(app)
                     // and Elumem may have asked for something only an app in front can do (an alarm)
                     Hands.kick(app)
                     // and it may have offered something meanwhile (its night, or another phone's chat)

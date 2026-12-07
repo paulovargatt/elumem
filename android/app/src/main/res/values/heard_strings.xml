@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- what the phone overhears on WhatsApp (senses/Heard.kt) -->
+    <string name="heard_service">Elumem: conversas do WhatsApp</string>
+    <string name="settings_heard">Conversas do WhatsApp</string>
+    <string name="settings_heard_hint">Só o que chega, lido à noite</string>
+    <string name="heard_ask_title">Acompanhar o WhatsApp?</string>
+    <string name="heard_ask_body">O Elumem lê as mensagens que chegam no seu WhatsApp, pelas notificações, para te conhecer melhor e sugerir lembretes. Elas são lidas uma vez, de madrugada, e depois apagadas. Ele não vê o que você escreve, nem áudios e fotos, nem conversas silenciadas.\n\nNa próxima tela, ligue o Elumem. Se o Android disser que a configuração é restrita: Ajustes do Android → Apps → Elumem → ⋮ → Permitir configurações restritas.</string>
+    <string name="heard_ask_go">Continuar</string>
+</resources>

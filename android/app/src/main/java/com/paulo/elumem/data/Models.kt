@@ -55,6 +55,17 @@ data class Page(val name: String = "", val title: String = "", val at: Long = 0,
 data class PageList(val pages: List<Page> = emptyList())
 
 /**
+ * An item of the pending list Elumem keeps (the server's Todo.ts): what there is to do, the day it is [due] by
+ * (YYYY-MM-DD, or empty) and when it was put on the list ([made], ms).
+ */
+@Serializable
+data class Todo(val id: Long = 0, val text: String = "", val due: String = "", val made: Long = 0)
+
+/** GET /api/todos. */
+@Serializable
+data class TodoList(val todos: List<Todo> = emptyList())
+
+/**
  * One thing Elumem asks this phone to do (the server's Hands.ts), by its [kind]: "event", to put in the calendar
  * ([title], [start] and [end] in ms, UTC midnights when [allDay], [where], [notes]); "alarm", to set in the clock
  * ([hour], [minute], [label], [days] it repeats on, 0 = Sunday; none: once).

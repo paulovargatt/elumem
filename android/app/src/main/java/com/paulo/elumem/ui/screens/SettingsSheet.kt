@@ -66,10 +66,13 @@ import com.paulo.elumem.ui.theme.Motion
 interface SettingsActions {
     fun notifications() {}
     fun reminders() {}
+    fun todos() {}
     fun pages() {}
     /** The switch of what the phone tells: the city it is in, its calendar's next days. */
     fun place() {}
     fun calendar() {}
+    /** The switch of what the phone overhears on WhatsApp. */
+    fun whatsapp() {}
     fun signOut() {}
     fun dismiss() {}
 }
@@ -82,7 +85,7 @@ interface SettingsActions {
 @Composable
 fun SettingsSheet(
     account: Account?, app: AppInfo?, notificationsOn: Boolean, server: String, version: String, actions: SettingsActions, reminders: Int? = null,
-    senses: Senses.Choice = Senses.Choice(),
+    senses: Senses.Choice = Senses.Choice(), heard: Boolean = false,
 ) {
     ModalBottomSheet(
         onDismissRequest = actions::dismiss,
@@ -93,7 +96,7 @@ fun SettingsSheet(
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).background(Lumen.Muted.copy(alpha = .35f), CircleShape)) },
     ) {
-        SettingsContent(account, app, notificationsOn, server, version, actions, Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()), reminders, senses)
+        SettingsContent(account, app, notificationsOn, server, version, actions, Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()), reminders, senses, heard)
     }
 }
 
@@ -105,6 +108,8 @@ fun SettingsContent(
     reminders: Int? = null,
     /** What the person lets the phone tell Elumem by itself. */
     senses: Senses.Choice = Senses.Choice(),
+    /** Whether the phone overhears WhatsApp for Elumem. */
+    heard: Boolean = false,
 ) {
     var confirm by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -145,6 +150,10 @@ fun SettingsContent(
                 actions::reminders,
             ) { LumenIcon(LumenIcons.ChevronRight, 20.dp, Lumen.Muted) }
             Divider()
+            SettingRow(LumenIcons.Check, stringResource(R.string.settings_todos), stringResource(R.string.settings_todos_hint), actions::todos) {
+                LumenIcon(LumenIcons.ChevronRight, 20.dp, Lumen.Muted)
+            }
+            Divider()
             SettingRow(LumenIcons.File, stringResource(R.string.settings_pages), stringResource(R.string.settings_pages_hint), actions::pages) {
                 LumenIcon(LumenIcons.ChevronRight, 20.dp, Lumen.Muted)
             }
@@ -157,6 +166,8 @@ fun SettingsContent(
                 SettingRow(LumenIcons.Globe, stringResource(R.string.settings_place), stringResource(R.string.settings_place_hint), actions::place, checked = senses.place) { Toggle(senses.place) }
                 Divider()
                 SettingRow(LumenIcons.Calendar, stringResource(R.string.settings_calendar), stringResource(R.string.settings_calendar_hint), actions::calendar, checked = senses.calendar) { Toggle(senses.calendar) }
+                Divider()
+                SettingRow(LumenIcons.Message, stringResource(R.string.settings_heard), stringResource(R.string.settings_heard_hint), actions::whatsapp, checked = heard) { Toggle(heard) }
             }
         }
         Group {

@@ -146,6 +146,9 @@ class Translate(private val t: ChatTexts) {
                     else -> R.string.chat_tool_offer_remind
                 }, it)
             } ?: t.s(R.string.chat_tool_offer_bare)
+            // the pending list Elumem keeps (the list itself is in Ajustes → Pendências)
+            "todo" -> str("text")?.takeIf { it.isNotBlank() }?.let { t.s(R.string.chat_tool_todo, it) } ?: t.s(R.string.chat_tool_todo_bare)
+            "done" -> t.s(R.string.chat_tool_done)
             "reminders" -> t.s(R.string.chat_tool_reminders)
             "unremind" -> t.s(R.string.chat_tool_unremind)
             else -> t.s(R.string.chat_tool_other, c.name) + if (c.head.isNotBlank()) ": ${c.head}" else ""
