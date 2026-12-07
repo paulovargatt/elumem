@@ -42,12 +42,18 @@ Esta seção vale mais que o resto do arquivo onde os dois divergirem.
     - sobrou no aparelho: o compromisso de teste, o alarme de teste no AMdroid e o "Elumem dev".
   - Não verificado: nada com um modelo de verdade (a espera de 6 s da ferramenta); o diálogo de permissão num aparelho que nunca deu a agenda; o push `hands` com o app fechado; um aparelho sem nenhum alarme marcado e com dois relógios (cai no relógio de fábrica).
   - Fora desta fase: cerca geográfica; alterar ou apagar o que já foi criado no celular.
-- **Fase 6 (backup para fora da VM) escrita e no git (commit `6b32fd2`), não instalada.** `deploy/vm/backup.sh`, `elumem-backup.service`, `elumem-backup.timer`, `backup-install.sh`, seção nova no `deploy/README.md`, e o estado do último backup na Visão geral do painel (`Admin.ts`, `web/admin.html`, teste no `Admin.test.ts`). Testado no WSL com um restic simulado. Para instalar, o Paulo precisa criar o bucket e o token e autorizar o `apt-get install restic` na VM.
+- **Fase 6 (backup para fora da VM) escrita, no git (commit `6b32fd2`) e instalada na VM em 2026-12-07 (ver abaixo).** `deploy/vm/backup.sh`, `elumem-backup.service`, `elumem-backup.timer`, `backup-install.sh`, seção nova no `deploy/README.md`, e o estado do último backup na Visão geral do painel (`Admin.ts`, `web/admin.html`, teste no `Admin.test.ts`). Testado no WSL com um restic simulado antes de ir para a VM.
 - **Publicado em 2026-12-07 pela segunda vez no dia, a pedido do Paulo ("Sim, publique"):**
   - commit `6b32fd2` no `origin/main`: fases 3 a 6, nota do admin, correção da lâmpada e app 0.3.0;
   - servidor em produção com esse commit: cópia do banco antes (`/var/lib/elumem/backup/cloud-antes-2026-12-07-b.db`), `install.sh`, serviço ativo e sem erros no log; `/api/hands`, `/api/senses`, `/api/pages` e `/api/reminders` respondem 401 sem sessão e `/api/login` responde 404, por dentro e pelo endereço público; a Trama seguiu ativa; o servidor anterior (`1bc5a97`) ficou como `*.prev`;
   - APK release 0.3.0 (versionCode 3) em `android/app/build/outputs/apk/release/app-release.apk`, assinado com a chave de sempre (certificado `CN=Elumem, O=Paulo, C=BR`). **Não instalado em nenhum celular**: o do Paulo não estava no cabo;
-  - o backup para fora da VM não foi instalado (faltam o bucket, o token e o restic na VM).
+  - o backup para fora da VM não foi instalado nessa hora (faltavam o bucket, o token e o restic na VM).
+- **Backup instalado na VM em 2026-12-07**, depois de o Paulo criar o bucket R2 `elumem-backup`, o token só dele e o arquivo `~/.elumem-keys/elumem-backup.env` no PC:
+  - `apt-get install restic` (0.16.4, só esse pacote, com `NEEDRESTART_SUSPEND=1` para o apt não reiniciar serviço nenhum; a Trama e o cloudflared seguiram ativos);
+  - o arquivo de segredos foi pelo stdin do ssh para `/etc/elumem-backup.env` (root 600) e o `backup-install.sh` criou o repositório, ligou o timer e fez a primeira cópia;
+  - conferido: `backup/last.json` com `ok: true`; snapshot com 48 arquivos (660 KB), a cópia do banco e os chats, sem o banco vivo nem `recall.db`; restauro de prova do banco numa pasta de rascunho, idêntico ao original, e a pasta apagada;
+  - não visto: o timer disparando sozinho (próxima vez em 2026-12-08, 05:30 de Brasília), o `restic check` de domingo e o cartão "Backup" do painel com o dado de verdade;
+  - a senha do repositório tem 11 caracteres. É do Paulo decidir se troca (`restic key passwd`, sem refazer o backup).
 - **Próximo passo:** instalar o 0.3.0 no celular do Paulo (`adb install -r`, por cima do app de verdade) e ver com um modelo de verdade o que nunca foi visto: uma página aberta no WebView, a cidade e a agenda no início do turno, `event` e `alarm` (a espera de 6 s), um push chegando. Depois, as perguntas em aberto. O trabalho de tema entrou no APK como veio; o Paulo ainda não disse se está pronto.
 
 ## Resumo em três linhas
@@ -65,7 +71,7 @@ O Paulo aprovou este plano, nesta ordem:
 3. **Páginas HTML**: uma ferramenta `page(nome, título, html)` para o Elumem escrever resumos bonitos e o app mostrar. Escrito e testado em 2026-12-07; servidor em produção, app no APK 0.3.0, nunca visto num celular.
 4. **Celular como sentidos**: o app informa de tempos em tempos a cidade e a agenda, e isso aparece no contexto do turno (`Chat.context`). Escrito e testado em 2026-12-07; servidor em produção, app no APK 0.3.0; visto no celular só com o build de debug.
 5. **Celular como mãos**: criar evento na agenda, alarme; cerca geográfica depois. Evento e alarme escritos e testados em 2026-12-07; servidor em produção, app no APK 0.3.0; vistos no celular só com o build de debug, sem modelo.
-6. **Backup para fora da VM**: script + timer em `deploy/vm/`. Escrito em 2026-12-07; no git, não instalado (faltam bucket e token).
+6. **Backup para fora da VM**: script + timer em `deploy/vm/`. Escrito e instalado na VM em 2026-12-07; a primeira cópia foi conferida.
 
 Antes disso, na mesma sessão, entraram perfil, relógio, lembretes, notas próprias (`self`), iniciativa própria e reflexão noturna. Tudo descrito no `CLAUDE.md`.
 
