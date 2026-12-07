@@ -65,7 +65,7 @@ Verificado:
 Não verificado:
 
 - **Nenhum código Android desta leva foi compilado.** Nem os testes novos do app foram rodados.
-- Uma revisão independente do Kotlin dos lembretes foi pedida e **não tinha terminado** quando este commit foi feito. Considere que ela não existe: revise ao compilar.
+- Uma revisão independente do Kotlin dos lembretes (só leitura, sem compilar) terminou depois do commit `b6395e2`. Ela não achou nada que quebre a compilação ou os testes novos, mas achou falhas de lógica em casos de borda. **Nenhuma foi corrigida**: estão na seção "Achados da revisão do Kotlin", mais abaixo.
 - Nada foi visto num celular de verdade: alarme com o app fechado, comportamento em Doze, botões da notificação, rearmar depois de reiniciar.
 - Nada foi visto com um modelo de verdade: persona, entrevista do perfil, qualidade da reflexão noturna, uso de `recall`.
 - O adiar por `{reminder, due}` (o que o app usa) tem teste unitário no servidor, mas não passou pela prova no servidor real.
@@ -76,13 +76,45 @@ Não verificado:
    ```sh
    cd android && ./gradlew testDebugUnitTest
    ```
-   Espere erros de compilação nos arquivos listados acima e corrija. O `RecorderServiceTest` às vezes falha por tempo e passa na repetição. Os testes de tela gravam PNGs em `android/app/build/shots/` (`reminders.png`, `reminders-empty.png`): mostre ao Paulo.
+   Pode haver erros de compilação nos arquivos listados acima: corrija. Depois aplique os achados da revisão (seção abaixo), agora com compilador e testes à mão. O `RecorderServiceTest` às vezes falha por tempo e passa na repetição. Os testes de tela gravam PNGs em `android/app/build/shots/` (`reminders.png`, `reminders-empty.png`): mostre ao Paulo.
 2. **Rodar a suíte do servidor no WSL** (comando no `CLAUDE.md`).
 3. **Perguntar ao Paulo sobre o trabalho de tema** que veio junto: está pronto? É para manter?
 4. **Publicar**, nesta ordem: servidor primeiro (`deploy/vm/build.sh`, `scp`, `install.sh`), depois gerar o APK. Um APK novo com servidor antigo não quebra, mas fica sem lista e sem alarme local.
 5. **Testar num celular**: pedir um lembrete para daqui a 2 minutos, fechar o app, ver tocar; repetir em modo avião; testar "Feito", "Adiar 1h" e reiniciar o aparelho com um lembrete pendente.
 6. **Antes de liberar para os amigos:** definir o limite mensal padrão no admin, ler o log de uma reflexão noturna em `users/<id>/docs/agent/` e ver uma conversa real com a persona.
 7. Seguir o plano: fase 3 (páginas HTML), fase 4 (sentidos), fase 5 (mãos), backup.
+
+## Achados da revisão do Kotlin (não corrigidos)
+
+A revisão leu o código sem compilar. Os caminhos são relativos a `android/app/src/main/java/com/paulo/elumem/`. Do mais grave ao menos grave:
+
+1. **Lembrete vencido e ainda não mostrado se perde com o celular sem rede** (`push/Reminders.kt`, funções `plan`, `arm` e `rearm`).
+   - `plan` descarta o que já venceu e `arm` cancela o alarme de tudo que não está no plano. Nenhum caminho local mostra um lembrete vencido; só o `unseen` do servidor.
+   - Efeito A: celular desligado ou reiniciando na hora do lembrete, e sem rede ao ligar: nada toca até a rede voltar.
+   - Efeito B: um alarme atrasado pelo sistema (Doze, ou o modo inexato) é cancelado se o processo iniciar ou um `sync` rodar entre a hora marcada e a entrega.
+   - Correção sugerida: em `arm`, para cada horário da lista com `due <= now` (janela de umas 24 h), chamar `show` antes de descartar. O `mark` já impede repetição.
+   - Cuidado ao corrigir: quando o alarme toca, o `sync` logo em seguida ainda recebe o lembrete na lista (o servidor leva até 15 s para dispará-lo). O `show` não pode registrar uma segunda confirmação pendente nesse caso, senão sobra uma pendência e um job do WorkManager a cada lembrete. O custo aceito é mostrar, sem rede, um lembrete que o servidor já cancelou.
+2. **Sair da conta durante um `sync` deixa lista e alarmes da conta anterior** (`push/Reminders.kt`, `sync` contra `clear`).
+   - `sync` grava a lista e arma os alarmes depois da chamada de rede, sem conferir a sessão de novo, e `clear` não usa o mesmo `lock`.
+   - Se outra pessoa entrar no aparelho, um alarme que sobrou mostra o texto de um lembrete da conta anterior.
+   - Correção sugerida: guardar o token no início do `sync` e retornar `false` se ele mudou depois do `Api.reminders`. Melhor: tornar `clear` `suspend` e rodá-lo dentro de `lock.withLock`.
+3. **Leitura e escrita sem trava em `LATER` e `ARMED`** (`push/Reminders.kt`).
+   - `saveLater(laters().filterNot…)` não é sincronizado; dois adiados entregues juntos podem perder uma remoção, e o lembrete reaparece no próximo `rearm`.
+   - `rearm` chama `arm` fora do mutex, em paralelo com o `arm` do `sync`.
+   - Correção sugerida: `synchronized(this)` em volta das operações de `LATER` e do corpo de `arm`.
+4. **`cancel` ignora o resultado do POST** (`push/Reminders.kt`). Se o cancelamento falhar e a busca da lista passar, devolve `true` e a linha continua na tela sem aviso. Correção sugerida: devolver `true` só se o `sync` passou e o lembrete saiu da lista.
+5. **`show` confirma ao servidor mesmo sem notificação.** Com as notificações do app desligadas, `Notifications.showReminder` retorna sem postar, mas o celular diz "seen" e o servidor para de reenviar para os outros aparelhos. Correção sugerida: `showReminder` devolver `Boolean` e só confirmar quando postou. É uma decisão de produto: confirme com o Paulo.
+6. **Confirmação tratada como respondida em status transitórios** (`data/Api.kt`, `reminderSeen`). Os códigos 408, 421, 425 e 429 contam como resposta definitiva; o `Outbox.kt` os trata como transitórios. O reenvio do servidor acaba corrigindo, ao custo de pushes a mais.
+7. **"Adiar 1h" pode valer duas vezes** (`push/Reminders.kt`, `snooze`). Se o tempo limite de 6 s estourar com o pedido já aceito pelo servidor, o celular arma o adiamento local e o servidor cria o lembrete novo. Janela estreita; pode ficar como está.
+
+Pontos que a revisão não conseguiu confirmar sem rodar:
+
+- `RemindersShotTest.cancelAsksFirst` é o primeiro teste do app que abre um `Dialog` sob Robolectric. Se falhar, a suspeita é o ambiente de teste, não a tela.
+- As contagens de alarmes do `RemindersTest` dependem de o `ShadowAlarmManager` tratar como iguais dois `PendingIntent` que só diferem pela URI do `Intent`.
+- O lint `ScheduleExactAlarm` deve passar (a chamada vem depois de `canScheduleExactAlarms()`), mas não foi conferido.
+- Depois de um push, a confirmação roda numa corrotina solta; com rede lenta o processo pode ser congelado antes do envio. A confirmação atrasa, não se perde.
+
+O contrato com o servidor foi conferido e bate: campos do `GET`, corpos de `seen`, `snooze` e `cancel`, chaves `rid`, `due` e `fid` do push e a tag da notificação.
 
 ## Perguntas em aberto para o Paulo
 
