@@ -1735,7 +1735,7 @@ function signed() {
   BOX.value = sessionStorage.getItem(kept("draft")) ?? "";
   BOX.dispatchEvent(new Event("input"));
 }
-async function submit() {
+function submit() {
   const text = BOX.value.trim();
   if (P.guest) {
     BOX.value = "";
@@ -1744,11 +1744,14 @@ async function submit() {
     }
     return;
   }
-  BOX.value = "";
-  BOX.dispatchEvent(new Event("input"));
-  await FITTING;
+  if (FITS > 0) {
+    toast("Preparando as imagens; envie de novo quando aparecerem.");
+    return;
+  }
   act({ $: "Send", text, images: P.imgs });
   pics([]);
+  BOX.value = "";
+  BOX.dispatchEvent(new Event("input"));
 }
 function back(sent, out) {
   if (out.error === undefined) {
@@ -1767,10 +1770,13 @@ function back(sent, out) {
   $("#wallet").showPopover();
 }
 var FITTING = Promise.resolve();
+var FITS = 0;
 function attach(files) {
   if (P.guest || files.length === 0) {
-    return FITTING;
+    return;
   }
+  FITS += 1;
+  bars();
   FITTING = FITTING.then(async () => {
     const room = Math.max(0, PICS - P.imgs.length);
     if (files.length > room) {
@@ -1781,8 +1787,10 @@ function attach(files) {
       fitted.push(await fit(file).catch(() => file));
     }
     pics([...P.imgs, ...fitted].slice(0, PICS));
+  }).catch(() => toast("Não consegui anexar as imagens.")).finally(() => {
+    FITS -= 1;
+    bars();
   });
-  return FITTING;
 }
 var PICS = 20;
 var SIDE = 2048;
@@ -1795,15 +1803,25 @@ async function fit(file) {
     return file;
   }
   const k = Math.min(1, SIDE / Math.max(bmp.width, bmp.height));
-  if (k === 1 && file.size <= 2 ** 21 || typeof OffscreenCanvas === "undefined") {
+  if (k === 1 && file.size <= 2 ** 21) {
     bmp.close();
     return file;
   }
+  const w = Math.max(1, Math.round(bmp.width * k));
+  const h = Math.max(1, Math.round(bmp.height * k));
+  const type = file.type === "image/png" ? "image/png" : "image/jpeg";
   try {
-    const canvas = new OffscreenCanvas(Math.max(1, Math.round(bmp.width * k)), Math.max(1, Math.round(bmp.height * k)));
-    canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    const png = file.type === "image/png";
-    return await canvas.convertToBlob(png ? { type: "image/png" } : { type: "image/jpeg", quality: 0.85 });
+    if (typeof OffscreenCanvas === "undefined") {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext("2d").drawImage(bmp, 0, 0, w, h);
+      const blob = await new Promise((done) => canvas.toBlob(done, type, 0.85));
+      return blob ?? file;
+    }
+    const canvas = new OffscreenCanvas(w, h);
+    canvas.getContext("2d").drawImage(bmp, 0, 0, w, h);
+    return await canvas.convertToBlob({ type, quality: 0.85 });
   } catch {
     return file;
   } finally {
@@ -2287,7 +2305,7 @@ function bars() {
   }
   const credits = view_credits(v);
   const on = view_typing(v);
-  const stop = on && v.busy && BOX.value.trim() === "" && P.imgs.length === 0;
+  const stop = on && v.busy && BOX.value.trim() === "" && P.imgs.length === 0 && FITS === 0;
   const tabs = view_tabs(v);
   const send = $(".send");
   $(".net").hidden = v.up;
