@@ -49,9 +49,23 @@ test("with workers, Server.ts routes to them", async () => {
 // a server says whether it bills (Billing.ts): this one doesn't, so it
 // serves no prices or terms
 test("a free server bills nothing: it says so, and shows no prices or terms", async () => {
-  expect(await (await server_get(9481, {}, "/api/hello")).json()).toMatchObject({ bills: false, github: false });
+  const hello = await (await server_get(9481, {}, "/api/hello")).json();
+  expect(hello).toMatchObject({ bills: false, github: false });
+  // the signed-out page shows the hello's first paragraph: no question a visitor can't answer
+  expect(hello.hello).toStartWith("Olá! Eu sou o **Elumem**");
+  expect(hello.hello).not.toContain("Para começar");
   expect((await server_get(9482, {}, "/pricing")).status).toBe(404);
   expect((await server_get(9483, {}, "/terms.html")).status).toBe(404);
+});
+
+// the privacy policy the Play Console links: public, a page, no script
+test("/privacidade serves the privacy policy to anyone", async () => {
+  const res = await server_get(9484, {}, "/privacidade");
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toStartWith("text/html");
+  const html = await res.text();
+  expect(html).toContain("Política de privacidade do Elumem");
+  expect(html).not.toContain("<script");
 });
 
 // a /model while the turn's call runs picks the next call's: the wait

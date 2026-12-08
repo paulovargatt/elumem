@@ -16,12 +16,11 @@
          and an alarm set in the clock app -->
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
-    <!-- reminders ring from this phone's own alarms, at their minute, and are set again after a restart -->
+    <!-- reminders ring from this phone's own alarms, at their minute while the system lets this app be exact (the
+         person's leave, "Alarmes e lembretes", off by default on a new install from Android 14), else about then; and
+         are set again after a restart. Not USE_EXACT_ALARM: Play allows it only to clock and calendar apps. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
-    <uses-permission
-        android:name="android.permission.SCHEDULE_EXACT_ALARM"
-        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- the clock apps on the phone, so an alarm is handed to one by name (hands/Hands.kt) -->
     <queries>
@@ -121,6 +120,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
 

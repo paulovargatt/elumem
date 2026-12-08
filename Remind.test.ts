@@ -528,7 +528,8 @@ await Bun.sleep(50);
 const chat = Chat.chats.get(m.id);
 const msgs = Array.from({ length: chat.mem.count }, (_, i) => Memory.message(chat.mem, i)).map((r) => [r.kind, r.text]);
 const firings = Chat.cloud.db.query("select reminder, text, tries, seen from firings").all();
-console.log(JSON.stringify({ due: due.length, said, msgs, asks, left: Remind.list(Chat.cloud, m.id).length, busy: chat.busy, firings, say: say.id }));
+const names = ["Maria Clara Souza", "Dr. João Silva", "Bia", "A", "Wolfeschlegelsteinhausenbergerdorff Senior"].map((n) => Chat.first(n));
+console.log(JSON.stringify({ due: due.length, said, msgs, asks, left: Remind.list(Chat.cloud, m.id).length, busy: chat.busy, firings, say: say.id, names, greet: Chat.hello(Chat.first("Maria Clara Souza")).text.slice(0, 12) }));
 process.exit(0);
 `;
 
@@ -547,6 +548,9 @@ test("Server: a hello by name; a reminder due is said with no call, or wakes a t
   expect(out.said).toBe(0);
   expect(out.msgs[0][0]).toBe("unii");
   expect(out.msgs[0][1]).toStartWith("Olá, Maria! Eu sou o **Elumem**");
+  // greeted by the first name, as the app's welcome is
+  expect(out.greet).toBe("Olá, Maria! ");
+  expect(out.names).toEqual(["Maria", "Dr. João Silva", "Bia", "A", ""]);
   expect(out.msgs[1]).toEqual(["unii", "⏰ Lembrete: Ligar para o João"]);
   // the other woke Elumem, once: a note, and a turn on it
   expect(out.msgs.slice(2)).toEqual([["note", "[Agenda]\nPerguntar como foi a reunião"]]);

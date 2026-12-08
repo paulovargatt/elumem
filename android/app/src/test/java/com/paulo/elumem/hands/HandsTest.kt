@@ -180,7 +180,8 @@ class HandsTest {
         grant()
         server.enqueue(asks(event)); server.enqueue(MockResponse().setResponseCode(503))
         assertFalse(Hands.drain(ctx))
-        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        // signing out: the senses and WhatsApp forgotten on the server, then the logout
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(200).setBody("{}")) }
         Session.signOut(ctx)
         val count = server.requestCount
         assertFalse(Hands.drain(ctx))

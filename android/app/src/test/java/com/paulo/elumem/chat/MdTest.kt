@@ -70,6 +70,27 @@ class MdTest {
         assertEquals(listOf(MdBlock.Para(listOf(listOf(Text("veja:")))), MdBlock.Code("", "linha 1\nlinha 2")), Md.parse("veja:\n```\nlinha 1\nlinha 2"))
     }
 
+    /** A reply revealed a little at a time parses only what follows the last cut: every prefix must read the same. */
+    @Test fun anyPrefixParsesAsTheBlocksBeforeItsCutPlusTheRest() {
+        val src = "# Título\n\nUm parágrafo com **negrito**\ne segunda linha.\n\n- item um\n  continua\n- item dois\n\n" +
+            "```kotlin\nval a = 1\n\nval b = 2\n```\n\n> citação\n> segue\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\n" +
+            "1. primeiro\n2. segundo\n\n\nFim *mesmo*."
+        val cuts = ArrayList<MdCut>()
+        val whole = Md.parse(src, cuts)
+        assertEquals(whole, Md.parse(src))
+        assertEquals(cuts, Md.cuts(src))
+        // one after every blank line between blocks, none inside the fence (its blank line is not a block's edge)
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8), cuts.map { it.blocks })
+        assertTrue(cuts.none { src.substring(0, it.at).count { c -> c == '`' } == 3 })
+        for (p in 0..src.length) {
+            val cut = cuts.lastOrNull { it.at <= p }
+            val expected = Md.parse(src.substring(0, p))
+            val pieced = if (cut == null) expected else whole.subList(0, cut.blocks) + Md.parse(src.substring(cut.at, p))
+            assertEquals("prefix $p", expected, pieced)
+        }
+        assertTrue(Md.cuts("um\r\n\r\ndois").isEmpty())
+    }
+
     @Test fun paragraphsKeepTheirLines() {
         assertEquals(listOf(MdBlock.Para(listOf(listOf(Text("um")), listOf(Text("dois")))), MdBlock.Para(listOf(listOf(Text("três"))))), Md.parse("um\r\ndois\n\n\ntrês"))
     }

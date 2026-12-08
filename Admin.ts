@@ -11,10 +11,11 @@
 //
 // Users are Access's (members, codes, sessions), usage the ledger's
 // aggregates (Usage.ts, BRT months), the provider, keys and models
-// Settings' (a secret leaves only masked), push Push's. A change to a
-// user (blocked, limit) or to the default limit is told to the gate
-// (ctx.usage.invalidate), so it acts on the next request and a block
-// stops a running turn. A revoke ends sessions (triggers drop their info
+// Settings' (a secret leaves only masked), push Push's, what Elumem is
+// told of a user Brief's and Source's (an address leaves only masked).
+// A change to a user (blocked, limit) or to the default limit is told to
+// the gate (ctx.usage.invalidate), so it acts on the next request and a
+// block stops a running turn. A revoke ends sessions (triggers drop their info
 // and push tokens) and closes their sockets loaded here. A delete waits
 // till the user's chat is let go here (409, its sessions ended so it soon
 // is), then closes the account (Cloud.close) and removes their folder;
@@ -31,7 +32,9 @@ import { Brief } from "./Brief.ts";
 import { Cloud, type User } from "./Cloud.ts";
 import { Provider } from "./Provider.ts";
 import { Push } from "./Push.ts";
+import { Remind } from "./Remind.ts";
 import { Settings } from "./Settings.ts";
+import { Source } from "./Source.ts";
 import { brt_day, brt_month, Usage } from "./Usage.ts";
 import * as config from "./Config.ts";
 import ADMIN_HTML from "./web/admin.html" with { type: "text" };
@@ -114,6 +117,8 @@ const ROUTES: Route[] = [
   ["GET",  /^users\/([1-9]\d{0,14})$/,         (x) => admin_user(x)],
   ["POST", /^users\/([1-9]\d{0,14})$/,         (x) => admin_update(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/brief$/,  (x) => admin_brief(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/source$/, (x) => admin_source(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/source\/test$/, (x) => admin_source_test(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/code$/,   (x) => admin_code(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/revoke$/, (x) => admin_revoke(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/delete$/, (x) => admin_delete(x)],
@@ -312,6 +317,8 @@ function admin_user(x: Call): Response {
     code     : Access.pending(x.cloud, x.id),
     brief    : Brief.load(Brief.dir(x.id)),
     brief_max: Brief.MAX,
+    source   : Source.mask(Source.load(Source.dir(x.id))) || null,
+    source_at: Source.last(Source.dir(x.id)),
   });
 }
 
@@ -351,6 +358,32 @@ function admin_brief(x: Call): Response {
   const brief = Brief.load(Brief.dir(m.id));
   Admin.log(x.cloud.db, x.me.login, (brief === "" ? "apagou" : "escreveu") + " o que o Elumem sabe de " + m.login + " pelo admin" + (brief === "" ? "" : " (" + Buffer.byteLength(brief) + " bytes)"));
   return admin_json({ brief });
+}
+
+// where the admin's own system keeps live data about a user (Source.ts):
+// set, replaced or cleared (empty); it answers, and logs, only masked
+function admin_source(x: Call): Response {
+  const m = Access.member(x.cloud, x.id);
+  if (m === null) {
+    return admin_error(404, UNKNOWN);
+  }
+  const why = Source.set(Source.dir(m.id), x.body.url);
+  if (why !== null) {
+    return admin_error(400, why);
+  }
+  const url = Source.load(Source.dir(m.id));
+  Admin.log(x.cloud.db, x.me.login, url === null ? "removeu a fonte de dados de " + m.login : "definiu a fonte de dados de " + m.login + " (" + Source.host(url) + ")");
+  return admin_json({ source: Source.mask(url) || null, source_at: null });
+}
+
+// a fetch of it now: status, size, time, the start of what the model reads
+async function admin_source_test(x: Call): Promise<Response> {
+  const m = Access.member(x.cloud, x.id);
+  if (m === null) {
+    return admin_error(404, UNKNOWN);
+  }
+  const got = await Source.test(Source.dir(m.id), Remind.zone(x.cloud, m.id));
+  return got === null ? admin_error(400, "Nenhuma fonte de dados definida para esta pessoa.") : admin_json(got);
 }
 
 function admin_code(x: Call): Response {

@@ -2,6 +2,75 @@
 
 Este arquivo é a passagem de bastão de uma sessão longa. O `CLAUDE.md` continua sendo a referência do projeto; aqui fica só o que foi feito nesta leva, o que não foi verificado e o que falta. Responda ao Paulo em português do Brasil.
 
+## Atualização em 2026-12-08: páginas com JavaScript, streaming em ritmo de leitura, onboarding (sem commit)
+
+Pedido do Paulo antes de preparar o AAB para a Play Store (teste interno). **Nada disto foi commitado nem publicado.** Ao publicar: o servidor antes do APK, como sempre.
+
+- **Páginas com JavaScript.**
+  - Causa: o Rocket Loader do Cloudflare, ligado na zona `automamkt.com` (compartilhada com a Trama, então não foi mexido), reescreve os `<script>` de todo HTML.
+  - O app agora pede a página como JSON (`Accept: application/json`), que o Cloudflare não toca.
+  - O servidor insere um `SHIM` (armazenamento em memória, `crypto.randomUUID`), e o CSP ganhou `'unsafe-eval'` e `allow-forms` (com `form-action 'none'`).
+  - Ao gravar, o modelo é avisado do que com certeza quebra a página (`Pages.problems`), para reescrever uma vez.
+  - **Falha de segurança achada e fechada na revisão:** a primeira versão lia os scripts com `Bun.Transpiler`, cujas macros rodam código no servidor. Agora o script só é compilado com `new Function`, nunca chamado, e um teste prova que a macro não roda.
+- **Streaming.**
+  - Já estava ligado de ponta a ponta. O problema era o Haiku escrever mais rápido do que se lê.
+  - `ui/screens/Pace.kt` revela a resposta a 90 caracteres por segundo, mais rápido quando atrasa, com no máximo 1 s de atraso, palavra a palavra, sem marcador markdown cru.
+  - A mensagem gravada continua de onde a linha ao vivo estava.
+- **Onboarding.**
+  - Spec: `IntroScreen.kt` "Os anéis se apresentam". Servidor: `Access.fresh`, `hello.md` curto e `Chat.first`. App: `IntroScreen.kt`, `Stage.kt`, `ElumemRoot.kt`, `Session.kt`.
+  - Detalhes no `CLAUDE.md` (Android: "Onboarding"). As capturas `B-/N-Boas-vindas-*` e `B-Conversa-primeira` foram vistas.
+  - Contas que já escreveram (a do Paulo) não veem o onboarding. Para ver, é preciso uma conta nova.
+- **Verificado:**
+  - servidor no Linux: 198 de 198 (o teste de tempo do `Screen.test.ts` às vezes passa de 500 ms quando roda junto com o Gradle e passa sozinho);
+  - app: 314 testes, lint sem erros;
+  - o build `trial` (R8) compila;
+  - duas rodadas de revisão independente (3 + 3 revisores), com os achados reais corrigidos e testados.
+- **Não verificado, e vale ver no celular antes do AAB:**
+  - uma página de verdade com JavaScript no WebView, passando pelo Cloudflare de produção;
+  - o ritmo do streaming com o Haiku;
+  - o onboarding inteiro: a fluidez das animações no moto g56, a marca pousando na barra, o microfone pedindo permissão ao escolher "falar";
+  - o build minificado com a rota JSON das páginas.
+
+### Mesmo dia, depois: dados do sistema do admin, e o app pronto para a Play Store (sem commit)
+
+- **Dados ao vivo do sistema do admin (`Source.ts`).**
+  - Pedido do Paulo: enriquecer um usuário com uma URL de dados do sistema dele. O exemplo era a Rede Croc, uma URL com `?secret=` que devolve uns 32 KB de JSON: vendas por período, 18 lojas, territórios.
+  - No painel: cartão "Dados ao vivo do seu sistema", com Salvar, Testar e Remover. O endereço é sempre mascarado.
+  - No modelo: uma linha por turno e a ferramenta `source`, que busca quando a conversa toca no negócio.
+  - Detalhes no `CLAUDE.md`.
+  - Revisão independente: 7 achados, todos corrigidos e testados. Entre eles:
+    - o segredo ecoado na resposta;
+    - a busca do endereço antigo servindo para o novo;
+    - um JSON muito aninhado travando o servidor.
+  - A resposta real do Croc, convertida no Linux: 32,7 KB de JSON viram 18,8 KB de texto (uns 5 mil tokens), sem corte, em 13 ms.
+  - O segredo real chegou a ser escrito num teste. Foi trocado por um valor falso antes de qualquer commit; nenhum arquivo do repositório tem o segredo nem os dados pessoais da resposta real.
+  - **Falta:** colar a URL real no painel de produção depois de publicar e ver um modelo de verdade usar a ferramenta. O endereço de produção do Croc não é o `croc-lojas.test` do exemplo.
+- **Play Store** (pesquisa nas páginas oficiais em 2026-12-08; passo a passo em `android/PLAY.md`):
+  - `USE_EXACT_ALARM` saiu, porque travaria até o teste interno. Ficou `SCHEDULE_EXACT_ALARM`, rearmada quando a pessoa dá a permissão.
+  - O aviso do WhatsApp agora diz para onde as mensagens vão e quem as lê.
+  - A política de privacidade fica em `/privacidade`, com link em Ajustes.
+  - O bloqueio do APK pelo WhatsApp foi o Play Protect, e não a verificação de desenvolvedor.
+  - **Decisão do Paulo pendente:** a chave de assinatura no Play. A recomendação é enviar a nossa: o app instalado pelo cabo atualiza sem desinstalar.
+- **Duas rodadas de conferência independente** compararam a política e o aviso com o código e revisaram as mudanças. Corrigido no código:
+  - os 3 dias do WhatsApp agora valem para todos, com ou sem noite, pela varredura `Heard.start` a cada 15 minutos;
+  - "Sair" pede ao servidor que esqueça a cidade, a agenda e o WhatsApp, em paralelo e antes do logout, que tem prazo próprio;
+  - o backup não leva `heard.json` nem as cópias `cloud-antes-*`, que agora somem em 30 dias, e a limpeza das cópias vencidas é completa (`--max-unused 0`);
+  - a linha "Lembretes no minuto certo" aparece em Ajustes enquanto o Android nega o alarme exato. Isso acontece em todo Android 14 ou mais novo, inclusive ao atualizar do 0.5.1.
+- Também corrigido, no texto da política:
+  - a localização passa pelo serviço de localização do Google para virar nome de cidade;
+  - o número de quem não está nos contatos vai como nome;
+  - o push leva o começo da mensagem;
+  - foi incluída a busca na web;
+  - ficou dito o que sobra depois de apagar.
+- **Ao publicar, nesta ordem:**
+  1. O servidor, que traz `/privacidade`, a URL de dados e a varredura do WhatsApp.
+  2. O `backup.sh` novo, pelo `backup-install.sh`, que pode rodar de novo sem risco.
+  3. Uma vez, o `restic rewrite` do `deploy/README.md`, que tira `heard.json` e `cloud-antes-*` das cópias antigas.
+  4. Abrir `https://elumem.automamkt.com/privacidade` numa janela anônima.
+  5. Só então enviar o AAB ao Play.
+- **Verificado:** servidor 213 de 213 no Linux; app 315 testes, lint sem erros. O AAB foi refeito do zero (`clean bundleRelease`): sem `USE_EXACT_ALARM`, assinado com a nossa chave (CN=Elumem), 7,1 MB.
+- **Não verificado:** a linha "Lembretes no minuto certo" e a tela "Alarmes e lembretes" num celular de verdade (`adb shell appops get com.paulo.elumem SCHEDULE_EXACT_ALARM` depois de instalar).
+
 ## Atualização em 2026-12-07 (sessão seguinte, na máquina com Android Studio)
 
 Esta seção vale mais que o resto do arquivo onde os dois divergirem.
@@ -85,6 +154,13 @@ Esta seção vale mais que o resto do arquivo onde os dois divergirem.
   - Não verificado no build minificado: push, voz, página no WebView, `HeardService`, jobs do WorkManager, sentidos, mãos, sugestões. E o APK release de verdade continua sem ter sido instalado em nenhum celular.
   - Durante a prova, dois toques às cegas pelo adb caíram fora do app (o "voltar" saiu do Elumem e um toque acertou a lista de conversas do WhatsApp do Paulo; a tela lida em seguida ainda era a lista). Ao automatizar toques, confira antes de cada um que o app certo está na frente.
   - O "Elumem dev" que ficou no celular é esse `trial`, apontado para um servidor local que já foi desligado, e ainda com o acesso a notificações ligado.
+- **O Play Protect recusou o APK 0.5.1 aberto pelo WhatsApp (2026-12-07, celular do Paulo).** A tela só diz "o app não foi instalado". No log do aparelho: o verificador da Play Store analisou o arquivo e a sessão caiu com `INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed`. Não era assinatura nem versão: o Paulo já tinha desinstalado o app de verdade e o "Elumem dev".
+  - Pelo cabo (`adb install`) o mesmo APK instalou e abriu na tela de código, sem travar. O app de verdade no celular dele agora é o release 0.5.1 minificado; como ele desinstalou antes, precisa de um código novo para entrar.
+  - **Há duas barreiras no Brasil, e o log não diz qual das duas agiu** (pesquisado em 2026-12-07; quem recusou foi o verificador da Play Store, que abriu um diálogo do Play Protect):
+    1. Verificação de desenvolvedor do Android, em vigor no Brasil desde 30/09/2026: um pacote não registrado por um desenvolvedor verificado não instala em aparelho certificado, salvo pelo adb ou pelo "fluxo avançado" do próprio usuário (com espera de 24 h). O `com.paulo.elumem` não está registrado. Existe uma conta gratuita de "distribuição limitada" no Android Developer Console (sem documento, até 20 aparelhos, cada um autorizado por QR code ou link).
+    2. Proteção contra fraude do Play Protect: bloqueia APK vindo de mensageiro, navegador ou gerenciador de arquivos que peça SMS, acesso a notificações ou acessibilidade. O 0.5.x declara o `HeardService`. Não achei fonte dizendo se um desenvolvedor registrado escapa dessa.
+  - **O Paulo decidiu (2026-12-07): a leitura das notificações é o centro do app e não sai** ("não adianta tirar"). Não proponha um APK sem ela.
+  - **Caminhos que mantêm a leitura:** Play Store em teste interno (até 100 pessoas por e-mail, instalação por link, atualização automática; conta de US$ 25 com verificação de identidade; passa pelas duas barreiras); registro de distribuição limitada (grátis, resolve a barreira 1, a 2 é incerta); cabo (`adb install`), aparelho por aparelho. Não peça a ninguém para desligar o Play Protect.
 - **Próximo passo:** instalar o 0.5.1 no celular do Paulo (`adb install -r`, por cima do app de verdade), ligar "Conversas do WhatsApp" e ler as primeiras noites em `users/<id>/docs/agent/`: o que a noite tira das mensagens, se anota pendências na medida certa e quando decide mandar a mensagem da manhã. E ver com um modelo de verdade o que nunca foi visto: uma sugestão oferecida na conversa e o toque nela, a notificação das 9h, uma página aberta no WebView, a cidade e a agenda no início do turno, `event` e `alarm` (a espera de 6 s), um push chegando. Depois, as perguntas em aberto. O trabalho de tema entrou no APK como veio; o Paulo ainda não disse se está pronto.
 
 ## Resumo em três linhas

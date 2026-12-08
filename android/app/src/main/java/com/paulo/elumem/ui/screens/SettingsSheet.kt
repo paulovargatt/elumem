@@ -66,6 +66,8 @@ import com.paulo.elumem.ui.theme.Motion
 interface SettingsActions {
     fun notifications() {}
     fun reminders() {}
+    /** The system's page where the person lets reminders ring at their minute. */
+    fun exactAlarms() {}
     fun todos() {}
     fun pages() {}
     /** The switch of what the phone tells: the city it is in, its calendar's next days. */
@@ -73,6 +75,8 @@ interface SettingsActions {
     fun calendar() {}
     /** The switch of what the phone overhears on WhatsApp. */
     fun whatsapp() {}
+    /** The privacy policy, the server's page, in the phone's browser. */
+    fun privacy() {}
     fun signOut() {}
     fun dismiss() {}
 }
@@ -85,7 +89,7 @@ interface SettingsActions {
 @Composable
 fun SettingsSheet(
     account: Account?, app: AppInfo?, notificationsOn: Boolean, server: String, version: String, actions: SettingsActions, reminders: Int? = null,
-    senses: Senses.Choice = Senses.Choice(), heard: Boolean = false,
+    senses: Senses.Choice = Senses.Choice(), heard: Boolean = false, exact: Boolean = true,
 ) {
     ModalBottomSheet(
         onDismissRequest = actions::dismiss,
@@ -96,7 +100,7 @@ fun SettingsSheet(
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).background(Lumen.Muted.copy(alpha = .35f), CircleShape)) },
     ) {
-        SettingsContent(account, app, notificationsOn, server, version, actions, Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()), reminders, senses, heard)
+        SettingsContent(account, app, notificationsOn, server, version, actions, Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()), reminders, senses, heard, exact)
     }
 }
 
@@ -110,6 +114,8 @@ fun SettingsContent(
     senses: Senses.Choice = Senses.Choice(),
     /** Whether the phone overhears WhatsApp for Elumem. */
     heard: Boolean = false,
+    /** Whether reminders ring at their minute; false: a row asks for the system's leave (Android 14+ denies it). */
+    exact: Boolean = true,
 ) {
     var confirm by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -149,6 +155,12 @@ fun SettingsContent(
                 },
                 actions::reminders,
             ) { LumenIcon(LumenIcons.ChevronRight, 20.dp, Lumen.Muted) }
+            if (!exact) {
+                Divider()
+                SettingRow(LumenIcons.Bell, stringResource(R.string.settings_exact), stringResource(R.string.settings_exact_hint), actions::exactAlarms) {
+                    LumenIcon(LumenIcons.ChevronRight, 20.dp, Lumen.Muted)
+                }
+            }
             Divider()
             SettingRow(LumenIcons.Check, stringResource(R.string.settings_todos), stringResource(R.string.settings_todos_hint), actions::todos) {
                 LumenIcon(LumenIcons.ChevronRight, 20.dp, Lumen.Muted)
@@ -171,6 +183,10 @@ fun SettingsContent(
             }
         }
         Group {
+            SettingRow(LumenIcons.File, stringResource(R.string.settings_privacy), null, actions::privacy) {
+                LumenIcon(LumenIcons.ChevronRight, 20.dp, Lumen.Muted)
+            }
+            Divider()
             SettingRow(LumenIcons.LogOut, stringResource(R.string.settings_signout), null, { confirm = true }, tint = Lumen.Danger)
         }
         Text(stringResource(R.string.settings_version, version), style = Elumem.type.meta, color = Lumen.Muted, modifier = Modifier.align(Alignment.CenterHorizontally))

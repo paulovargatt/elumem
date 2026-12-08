@@ -47,8 +47,11 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -129,6 +132,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.sin
 
 /** Turns an image name of the conversation into something Coil loads (null = not loadable here: tests). */
@@ -534,6 +538,23 @@ fun VoiceRow(
 
 @Composable
 private fun AssistantRow(a: ChatItem.Assistant, actions: RowActions, modifier: Modifier) {
+    // The answer a live row was still revealing when it was logged goes on from there, once; read only when the
+    // row is first composed, so scrolling back to it (or a new process) shows it whole.
+    val paces = LocalPaces.current
+    val reduced = Elumem.reducedMotion
+    val pace = remember { if (paces == null || reduced) null else paces.claim(a.text) }
+    // read through derivedStateOf: the row recomposes when the reveal ends, not every frame of it
+    val revealing by remember(pace) { derivedStateOf { pace != null && pace.shown < pace.target } }
+    if (paces != null && pace != null && revealing) {
+        DrivePace(pace, paces, key = a.key)
+        val cuts = remember(a.text) { Md.cuts(a.text) }
+        val end by remember(pace, a.text) { derivedStateOf { revealEnd(a.text, pace.shown, final = true) } }
+        val blocks = remember(a.text, end) { revealed(a.text, a.blocks, cuts, end) }
+        Column(modifier.padding(start = 4.dp, end = 8.dp)) {
+            LiveReply(blocks, actions, fade = false)
+        }
+        return
+    }
     val copy = rememberCopyFeedback()
     Box(modifier) {
         MarkdownBlocks(
@@ -731,32 +752,73 @@ private fun StreamingRow(s: ChatItem.Streaming, actions: RowActions, modifier: M
         "mind" -> ThoughtRow(s.text, live = true, modifier)
         "tool" -> ToolRow(s.text, null, null, failed = false, running = true, modifier)
         else -> Column(modifier.padding(start = 4.dp, end = 8.dp)) {
-            val style = Elumem.type.reading
-            val onAgent: (String) -> Unit = { actions.openAgent(it) }
-            val blocks = s.blocks.ifEmpty { Md.parse(s.text) }
-            val last = blocks.lastOrNull() as? MdBlock.Para
-            if (last == null) {
-                MarkdownBlocks(blocks, style = style, onAgent = onAgent)
-                Caret(Modifier.padding(top = 6.dp))
+            // the answer walks in at a reading pace (Pace); anything else streams as it comes
+            val paces = LocalPaces.current
+            val pace = if (paces == null || Elumem.reducedMotion || s.kind != "unii") null else rememberLivePace(s, paces)
+            if (pace == null) {
+                LiveReply(s.blocks.ifEmpty { Md.parse(s.text) }, actions, fade = true)
             } else {
-                // The caret rides at the end of the last paragraph, as the text grows.
-                if (blocks.size > 1) {
-                    // The same instance while the earlier blocks are unchanged (keys compare by equals), so they
-                    // skip when a chunk only grows the last paragraph.
-                    val headNow = blocks.dropLast(1)
-                    val head = remember(headNow) { headNow }
-                    MarkdownBlocks(head, style = style, onAgent = onAgent)
+                // recomposed a word at a time, not a frame at a time
+                // what shows never goes back as more of the text comes (the text only grows)
+                val kept = remember(pace) { intArrayOf(0) }
+                val end by remember(pace, s.text) {
+                    derivedStateOf {
+                        val now = revealEnd(s.text, pace.shown, final = false)
+                        (if (kept[0] <= s.text.length) max(now, kept[0]) else now).also { kept[0] = it }
+                    }
                 }
-                val ink = Lumen.Ink
-                val body = remember(last, ink, actions) {
-                    inlineText(last.lines.flatMapIndexed { i, l -> if (i == 0) l else listOf(MdInline.Text("\n")) + l }, ink, onAgent)
-                }
-                StreamingTail(
-                    body, ink, style,
-                    if (blocks.size > 1) Modifier.padding(top = mdGap(blocks[blocks.size - 2], last)) else Modifier,
-                )
+                val blocks = remember(s, end) { revealed(s.text, s.blocks, s.cuts, end) }
+                LiveReply(blocks, actions, fade = false)
             }
         }
+    }
+}
+
+/** A live answer's pace: what is there when the row first shows counts as shown (never replayed). */
+@Composable
+private fun rememberLivePace(s: ChatItem.Streaming, paces: Paces): Pace {
+    val pace = remember { Pace(s.text.length) }
+    val key = s.key
+    val text = s.text
+    SideEffect {
+        pace.target = text.length
+        paces.live(key, text, pace)
+    }
+    DisposableEffect(pace) { onDispose { paces.left(key, pace) } }
+    DrivePace(pace, paces, key = null)
+    return pace
+}
+
+/**
+ * A reply still coming in: its blocks, with the caret at the end of the last one. [fade]: its fresh tail fades in
+ * (a reply revealed at a reading pace already walks in, and a fade restarted every word would flicker).
+ */
+@Composable
+private fun LiveReply(blocks: List<MdBlock>, actions: RowActions, fade: Boolean) {
+    val style = Elumem.type.reading
+    val onAgent: (String) -> Unit = { actions.openAgent(it) }
+    val last = blocks.lastOrNull() as? MdBlock.Para
+    if (last == null) {
+        MarkdownBlocks(blocks, style = style, onAgent = onAgent)
+        Caret(Modifier.padding(top = 6.dp))
+    } else {
+        // The caret rides at the end of the last paragraph, as the text grows.
+        if (blocks.size > 1) {
+            // The same instance while the earlier blocks are unchanged (keys compare by equals), so they
+            // skip when a chunk only grows the last paragraph.
+            val headNow = blocks.dropLast(1)
+            val head = remember(headNow) { headNow }
+            MarkdownBlocks(head, style = style, onAgent = onAgent)
+        }
+        val ink = Lumen.Ink
+        val body = remember(last, ink, actions) {
+            inlineText(last.lines.flatMapIndexed { i, l -> if (i == 0) l else listOf(MdInline.Text("\n")) + l }, ink, onAgent)
+        }
+        StreamingTail(
+            body, ink, style,
+            if (blocks.size > 1) Modifier.padding(top = mdGap(blocks[blocks.size - 2], last)) else Modifier,
+            fade,
+        )
     }
 }
 
@@ -765,10 +827,11 @@ private fun StreamingRow(s: ChatItem.Streaming, actions: RowActions, modifier: M
  * scope, so the fade's per-frame reads recompose only this text, not the blocks above it.
  */
 @Composable
-private fun StreamingTail(body: AnnotatedString, ink: Color, style: TextStyle, modifier: Modifier) {
-    val tail = rememberTailFade(body.length)
+private fun StreamingTail(body: AnnotatedString, ink: Color, style: TextStyle, modifier: Modifier, fade: Boolean = true) {
+    // not fading: a length that never changes, so nothing animates unseen
+    val tail = rememberTailFade(if (fade) body.length else 0)
     val from = tail.from.coerceIn(0, body.length)
-    val alpha = tail.alpha.value
+    val alpha = if (fade) tail.alpha.value else 1f
     val text = buildAnnotatedString {
         append(body)
         // Added last, so it wins over the spans' own colors while the tail fades in.

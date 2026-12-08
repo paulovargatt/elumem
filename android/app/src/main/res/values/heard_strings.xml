@@ -5,6 +5,9 @@
     <string name="settings_heard">Conversas do WhatsApp</string>
     <string name="settings_heard_hint">Só o que chega, lido à noite</string>
     <string name="heard_ask_title">Acompanhar o WhatsApp?</string>
-    <string name="heard_ask_body">O Elumem lê as mensagens que chegam no seu WhatsApp, pelas notificações, para te conhecer melhor e sugerir lembretes. Elas são lidas uma vez, de madrugada, e depois apagadas. Ele não vê o que você escreve, nem áudios e fotos, nem conversas silenciadas.\n\nNa próxima tela, ligue o Elumem. Se o Android disser que a configuração é restrita: Ajustes do Android → Apps → Elumem → ⋮ → Permitir configurações restritas.</string>
+    <!-- the disclosure right before consent (Play's User Data policy): what is read, where it goes, who reads it,
+         how long it stays -->
+    <string name="heard_ask_body">O Elumem lê as mensagens que chegam no seu WhatsApp, pelas notificações do Android: quem escreveu e o nome da conversa ou do grupo, como a notificação mostra (o número, para quem não está nos seus contatos), o texto e a hora. Elas são enviadas ao servidor do Elumem e lidas de madrugada por uma inteligência artificial (Claude, da Anthropic, direto ou pelo OpenRouter), para te conhecer melhor, anotar pendências e sugerir lembretes. Depois de lidas são apagadas do servidor do Elumem, e nenhuma fica lá mais de 3 dias; fica só o que o Elumem anotou, com as palavras dele.\n\nO que você responde quase nunca aparece, áudios vêm só como rótulo, fotos e arquivos como rótulo e legenda, e conversas silenciadas quase sempre ficam de fora (o WhatsApp ainda avisa quando te mencionam num grupo silenciado). Dá para desligar a qualquer hora, aqui em Ajustes.\n\nNa próxima tela, ligue o Elumem. Se o Android disser que a configuração é restrita: Ajustes do Android → Apps → Elumem → ⋮ → Permitir configurações restritas.</string>
     <string name="heard_ask_go">Continuar</string>
+    <string name="heard_ask_no">Agora não</string>
 </resources>

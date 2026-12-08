@@ -2,24 +2,16 @@ package com.paulo.elumem.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,13 +28,10 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,14 +55,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -94,24 +81,21 @@ import com.paulo.elumem.R
 import com.paulo.elumem.data.Api
 import com.paulo.elumem.data.Redeem
 import com.paulo.elumem.data.Session
-import com.paulo.elumem.ui.brand.ElumemMark
 import com.paulo.elumem.ui.brand.LocalMarkFrozenTime
 import com.paulo.elumem.ui.brand.MarkState
+import com.paulo.elumem.ui.components.BrandStage
+import com.paulo.elumem.ui.components.EntrarStage
 import com.paulo.elumem.ui.components.ElumemWordmark
 import com.paulo.elumem.ui.components.LumenIcon
 import com.paulo.elumem.ui.components.LumenIcons
 import com.paulo.elumem.ui.components.PrimaryButton
 import com.paulo.elumem.ui.components.QuietButton
 import com.paulo.elumem.ui.components.glass
-import com.paulo.elumem.ui.components.glassChip
 import com.paulo.elumem.ui.theme.Elumem
 import com.paulo.elumem.ui.theme.Lumen
 import com.paulo.elumem.ui.theme.Motion
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.sin
 
 /** Keeps A–Z and 0–9 (upper-cased), at most 8: paste "k7p2-9xqm" and get K7P29XQM. */
 internal val CodeInput = InputTransformation {
@@ -201,11 +185,13 @@ fun SignInScreen(
                 Modifier.requiredSize(412.dp, natural.dp).graphicsLayer { scaleX = s; scaleY = s },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Stage(
-                    busy = busy,
+                BrandStage(
+                    if (busy) MarkState.Thinking else MarkState.Idle,
                     // the server field exists in debug builds only: in a release, the code and the session
                     // go nowhere but BuildConfig.SERVER (combinedClickable gives the long-press haptic itself)
-                    onLongPress = { if (BuildConfig.DEBUG) devServer = !devServer },
+                    onLongPress = if (BuildConfig.DEBUG) ({ devServer = !devServer }) else null,
+                    // the welcome story starts its stage where this one is, so the two read as one
+                    modifier = Modifier.onGloballyPositioned { EntrarStage.seen(it) },
                 )
                 Spacer(Modifier.height(16.dp))
                 ElumemWordmark(164.dp, reveal = true)
@@ -280,71 +266,6 @@ fun SignInScreen(
 
 private suspend fun shakeIt(a: Animatable<Float, *>) {
     for (x in listOf(1f, -0.8f, 0.6f, -0.4f, 0.2f, 0f)) a.animateTo(x, tween(55))
-}
-
-/**
- * The orb stage: two hairline orbits, the breathing halo, the mark and two frosted satellites in slow orbit.
- * The halo and the orbits are read in the draw phase only, so the stage never recomposes while it breathes.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun Stage(busy: Boolean, onLongPress: () -> Unit) {
-    val frozen = LocalMarkFrozenTime.current
-    val reduced = Elumem.reducedMotion
-    val still = frozen != null || reduced
-    val tr = rememberInfiniteTransition(label = "stage")
-    val halo = if (still) null else tr.animateFloat(0f, 1f, infiniteRepeatable(tween(2500), RepeatMode.Reverse), label = "halo")
-    val orbit = if (still) null else tr.animateFloat(0f, 1f, infiniteRepeatable(tween(90_000, easing = LinearEasing)), label = "orbit")
-    val press = remember { MutableInteractionSource() }
-    Box(Modifier.size(412.dp, 328.dp), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.size(312.dp).drawBehind {
-                val h = halo?.value ?: 0.5f
-                val c = center
-                drawCircle(Lumen.Accent.copy(alpha = .12f), size.minDimension / 2f, c, style = Stroke(1.dp.toPx()))
-                drawCircle(Lumen.Accent.copy(alpha = .18f), 122.dp.toPx(), c, style = Stroke(1.dp.toPx()))
-                val hs = 0.94f + 0.10f * h
-                drawCircle(
-                    Brush.radialGradient(
-                        0f to Lumen.Accent.copy(alpha = .26f), .45f to Lumen.Accent.copy(alpha = .08f), .7f to Color.Transparent,
-                        center = c, radius = 130.dp.toPx() * hs,
-                    ),
-                    130.dp.toPx() * hs, c, alpha = 0.7f + 0.3f * h,
-                )
-            },
-        )
-        Box(
-            Modifier
-                .size(176.dp)
-                .semantics { contentDescription = "Elumem" }
-                // the long-press exists in debug builds only: a release mark neither vibrates nor reads as a button
-                .then(
-                    if (BuildConfig.DEBUG) Modifier.combinedClickable(interactionSource = press, indication = null, onLongClick = onLongPress, onClick = {})
-                    else Modifier,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            ElumemMark(if (busy) MarkState.Thinking else MarkState.Idle, 150.dp, Modifier.offset(y = (-4).dp))
-        }
-        Satellite(LumenIcons.Layers, 156f) { 193.4f + 360f * (orbit?.value ?: 0f) }
-        Satellite(LumenIcons.Mic, 122f) { 29.5f - 360f * (orbit?.value ?: 0f) * 1.6f }
-    }
-}
-
-/** A frosted chip [radius] dp from the stage's centre at the angle [deg] gives (read in the draw phase). */
-@Composable
-private fun Satellite(icon: androidx.compose.ui.graphics.vector.ImageVector, radius: Float, deg: () -> Float) {
-    Box(
-        Modifier
-            .graphicsLayer {
-                val a = deg() / 180f * PI.toFloat()
-                translationX = radius.dp.toPx() * cos(a)
-                translationY = radius.dp.toPx() * sin(a)
-            }
-            .size(40.dp)
-            .glassChip(CircleShape),
-        contentAlignment = Alignment.Center,
-    ) { LumenIcon(icon, 20.dp, Lumen.Accent) }
 }
 
 /**

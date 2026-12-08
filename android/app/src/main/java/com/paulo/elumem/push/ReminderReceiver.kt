@@ -32,10 +32,13 @@ class ReminderReceiver : BroadcastReceiver() {
     companion object {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+        /** The person gave this app leave to ring at the minute ("Alarmes e lembretes"): the alarms are set again, exact. */
+        private const val EXACT_LEAVE = "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"
+
         /** True if the broadcast was one of ours and something was done with it. */
         internal suspend fun handle(ctx: Context, intent: Intent): Boolean {
             val action = intent.action
-            if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED || action == EXACT_LEAVE) {
                 Reminders.rearm(ctx)
                 Reminders.settle(ctx)
                 return true

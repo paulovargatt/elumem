@@ -34,7 +34,7 @@ class ChatItems(private val texts: ChatTexts, private val zone: () -> ZoneId = {
         if (fold != null) fold.forEach { rows += partItems(v, it.id, it.n, Int.MAX_VALUE, talk = false, depth = 0) }
         else v.parts.forEach { rows += partItems(v, it.id, it.n, v.turn, talk = true, depth = 0) }
         val items = days(pair(rows), today)
-        val live = if (fold == null) liveItems(v.live, "live:") else emptyList()
+        val live = if (fold == null) liveItems(v.live, "live:").filterNot { logged(v, it) } else emptyList()
         val shown = unechoed(v, pending)
         val tail = live + shown.map { ChatItem.Pending(it) }
         val wait = when {
@@ -118,9 +118,25 @@ class ChatItems(private val texts: ChatTexts, private val zone: () -> ZoneId = {
         when (l.kind) {
             "tool" -> ChatItem.Streaming(k, tr.tool(Calls.parse(l.text)), "tool", key = "$prefix$k")
             "mind" -> tr.thought(l.text).let { ChatItem.Streaming(k, it, "mind", Md.parse(it), "$prefix$k") }
-            "unii" -> if (l.text.isEmpty()) null else ChatItem.Streaming(k, l.text, "unii", Md.parse(l.text), "$prefix$k")
+            "unii" -> if (l.text.isEmpty()) null else {
+                val cuts = ArrayList<MdCut>()
+                ChatItem.Streaming(k, l.text, "unii", Md.parse(l.text, cuts), "$prefix$k", cuts)
+            }
             else -> if (l.text.isEmpty()) null else ChatItem.Streaming(k, l.text, l.kind, Md.parse(l.text), "$prefix$k")
         }
+    }
+
+    /**
+     * A live answer already logged: the step's end logs the reply and clears the live text in two messages, and
+     * the reply may come first. Shown once, as the logged reply (which takes the live row's pace over: Paces).
+     * The same text, not a start of it: every delta comes before the reply's entry, and a new answer that only
+     * starts like the last reply (the user wrote while it was said) is its own.
+     */
+    private fun logged(v: ChatView, s: ChatItem): Boolean {
+        if (s !is ChatItem.Streaming || s.kind != "unii") return false
+        val last = v.whole[v.count - 1] ?: return false
+        val said = s.text.trim()
+        return last.kind == "unii" && said.isNotEmpty() && last.text.trim() == said
     }
 
     /** A call followed by its result (always adjacent in the log) makes one row. */

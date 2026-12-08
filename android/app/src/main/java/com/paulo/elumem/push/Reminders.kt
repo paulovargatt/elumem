@@ -346,9 +346,14 @@ object Reminders {
         return rid to due
     }
 
+    /** Whether this phone lets the reminders' alarms ring at their minute (else up to an hour late: [setAlarm]). */
+    fun exact(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT < 31 || ctx.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() != false
+
     /**
-     * At the minute when the system lets this app be exact (USE_EXACT_ALARM, or the user's leave on Android 12);
-     * else as near as the system makes it, still through Doze. The server's push covers what an alarm misses.
+     * At the minute when the system lets this app be exact (SCHEDULE_EXACT_ALARM: given on Android 12 and 13, the
+     * person's leave from 14 on, asked for in Ajustes); else when the system finds fit, still through Doze: up to an
+     * hour late. The server's push, at the minute, covers what an alarm misses while there is a network.
      */
     private fun setAlarm(ctx: Context, s: Slot, at: Long, later: Boolean) {
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return

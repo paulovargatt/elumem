@@ -246,3 +246,12 @@ O painel admin mostra em **Visão geral** quando foi o último backup e se ele f
 | Restaurar numa pasta de rascunho | `sudo bash -c 'set -a; . /etc/elumem-backup.env; restic restore latest --target /tmp/elumem-restauro'` |
 
 Na pasta restaurada, o banco é o `backup/cloud.db` (copie por cima de `cloud.db`); o `recall.db` de cada usuário não vai no backup e se refaz sozinho. **Teste a restauração a cada três meses.**
+
+O backup não leva o `heard.json` de cada usuário: são as mensagens do WhatsApp, que a política de privacidade promete guardar no máximo 3 dias. Também não leva as cópias manuais `backup/cloud-antes-*`, que o próprio script apaga depois de 30 dias.
+
+**Uma vez, ao instalar o `backup.sh` que passou a excluir esses arquivos (2026-12-08):** as cópias feitas antes ainda podem ter esses arquivos. Reescreva-as sem eles e limpe o repositório:
+
+```sh
+sudo bash -c 'set -a; . /etc/elumem-backup.env; restic find heard.json "cloud-antes-*"'
+sudo bash -c 'set -a; . /etc/elumem-backup.env; restic rewrite --tag elumem --host elumem --forget --exclude heard.json --exclude "/var/lib/elumem/backup/cloud-antes-*" && restic prune --max-unused 0'
+```

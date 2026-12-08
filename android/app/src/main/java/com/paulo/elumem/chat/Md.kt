@@ -32,6 +32,9 @@ sealed interface MdBlock {
     data class File(val label: String, val first: Int, val lines: List<String>) : MdBlock
 }
 
+/** Where a message's source can be cut ([Md.parse]): [at] is a line start in the source, [blocks] the blocks before it. */
+data class MdCut(val at: Int, val blocks: Int)
+
 /** A port of Md.ts: the little markdown a message uses. Pure functions. */
 object Md {
     private val NAME = Regex("""\[(${Names.NAME})]""")
@@ -76,6 +79,25 @@ object Md {
     }
 
     fun inlines(s: String): List<MdInline> = spansBy(s, SPAN, ::spanMark)
+
+    /** The end (exclusive) of the inline span of [line] that a cut at [at] falls inside, or null: none there. */
+    fun spanAround(line: String, at: Int): Int? {
+        for (m in SPAN.findAll(line)) {
+            if (m.range.first >= at) return null
+            if (at <= m.range.last) return m.range.last + 1
+        }
+        return null
+    }
+
+    /** The end (exclusive) of the last inline span of [line] that ends at or before [at], or 0: none. */
+    fun spanEndBefore(line: String, at: Int): Int {
+        var end = 0
+        for (m in SPAN.findAll(line)) {
+            if (m.range.last + 1 > at) break
+            end = m.range.last + 1
+        }
+        return end
+    }
 
     private fun spanMark(m: MatchResult): MdInline {
         val g = m.groups
@@ -166,17 +188,33 @@ object Md {
     // ---- blocks ----
 
     /** The full markdown subset of assistant messages, thoughts and notes. */
-    fun parse(src: String): List<MdBlock> {
-        val lines = src.replace("\r", "").split("\n")
+    fun parse(src: String): List<MdBlock> = parse(src, null)
+
+    /**
+     * [parse], noting in [cuts] where [src] can be cut in two that parse apart exactly as it parses whole: each block
+     * that starts after a blank line (never inside a fence, which the parse skips whole). Any prefix of [src] that
+     * reaches a cut parses as the blocks before the cut plus the parse of what follows it, so a reply revealed a
+     * little at a time parses only its last stretch. No cuts for a source with "\r" (its offsets would not match).
+     */
+    fun parse(src: String, cuts: MutableList<MdCut>?): List<MdBlock> {
+        val clean = src.replace("\r", "")
+        val lines = clean.split("\n")
+        val track = cuts != null && clean.length == src.length
         val out = ArrayList<MdBlock>()
         var i = 0
+        var at = 0 // where line i starts in src
         while (i < lines.size) {
+            if (track && i > 0 && lines[i - 1].isBlank() && lines[i].isNotBlank()) cuts!!.add(MdCut(at, out.size))
             val (block, next) = blockParse(lines, i)
             if (block != null) out += block
+            while (i < next && i < lines.size) at += lines[i++].length + 1
             i = next
         }
         return out
     }
+
+    /** The cuts of [src] (see [parse]). */
+    fun cuts(src: String): List<MdCut> = ArrayList<MdCut>().also { parse(src, it) }
 
     private fun blockParse(lines: List<String>, i: Int): Pair<MdBlock?, Int> {
         val line = lines[i]

@@ -214,9 +214,17 @@ class ApiTest {
         env.signIn()
         ctx.getSharedPreferences("push", 0).edit().putString("token", "fcm-1").commit()
         server.enqueue(json(200, """{"ok":true}"""))
+        server.enqueue(json(200, """{"ok":true}"""))
+        server.enqueue(json(200, """{"ok":true}"""))
         server.enqueue(MockResponse().setResponseCode(204))
         Session.signOut(ctx)
-        assertEquals("/api/push/off", server.takeRequest().requestUrl!!.encodedPath)
+        // what the phone told of itself goes first, together, while the session still holds: as if the switches
+        // went off; and its push
+        val first = List(3) { server.takeRequest() }.associate { it.requestUrl!!.encodedPath to it }
+        assertEquals(setOf("/api/senses", "/api/heard", "/api/push/off"), first.keys)
+        assertEquals("""{"place":null,"events":null}""", first.getValue("/api/senses").body.readUtf8())
+        assertEquals("""{"messages":null}""", first.getValue("/api/heard").body.readUtf8())
+        for (r in first.values) assertEquals("Bearer tok-123", r.getHeader("Authorization"))
         val logout = server.takeRequest()
         assertEquals("/api/logout", logout.requestUrl!!.encodedPath)
         assertEquals("Bearer tok-123", logout.getHeader("Authorization"))

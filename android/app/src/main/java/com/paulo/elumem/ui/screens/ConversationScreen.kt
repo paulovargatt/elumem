@@ -86,6 +86,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -107,6 +109,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -134,8 +137,10 @@ import com.paulo.elumem.data.Images
 import com.paulo.elumem.data.Offer
 import com.paulo.elumem.data.VoiceNote
 import com.paulo.elumem.ui.SharedKeys
+import com.paulo.elumem.ui.introAnchor
 import com.paulo.elumem.ui.brand.ElumemMark
 import com.paulo.elumem.ui.brand.MarkState
+import com.paulo.elumem.ui.components.Beckon
 import com.paulo.elumem.ui.components.EmptyState
 import com.paulo.elumem.ui.components.LampButton
 import com.paulo.elumem.ui.components.LumenIcon
@@ -174,16 +179,26 @@ interface ConversationActions : RowActions, OfferActions {
     fun notifications(enable: Boolean) {}
 }
 
-/** What the top bar's mark and status line show. */
-internal fun markState(ui: ChatUi, recording: Boolean): MarkState = when {
+/**
+ * What the chat does as the welcome story hands over to it: the microphone [beckon]s (the story was skipped, or left
+ * to look), or the field takes the [focus] (the person chose to write).
+ */
+data class Greet(val beckon: Boolean, val focus: Boolean) {
+    companion object {
+        val None = Greet(beckon = false, focus = false)
+    }
+}
+
+/** What the top bar's mark and status line show. [answering]: an answer is still being revealed ([Paces]). */
+internal fun markState(ui: ChatUi, recording: Boolean, answering: Boolean = false): MarkState = when {
     recording -> MarkState.Listening
-    ui.items.any { it is ChatItem.Streaming && it.kind == "unii" } -> MarkState.Responding
+    answering || ui.items.any { it is ChatItem.Streaming && it.kind == "unii" } -> MarkState.Responding
     ui.busy -> MarkState.Thinking
     else -> MarkState.Idle
 }
 
 @Composable
-private fun statusLine(ui: ChatUi, recording: Boolean): Pair<String, Boolean> {
+private fun statusLine(ui: ChatUi, recording: Boolean, answering: Boolean): Pair<String, Boolean> {
     val live = ui.items.lastOrNull { it is ChatItem.Streaming } as ChatItem.Streaming?
     return when (ui.connection) {
         Conn.Connecting -> stringResource(R.string.chat_status_connecting) to false
@@ -191,7 +206,7 @@ private fun statusLine(ui: ChatUi, recording: Boolean): Pair<String, Boolean> {
         Conn.Offline -> stringResource(R.string.chat_status_offline) to false
         Conn.Outdated -> stringResource(R.string.outdated_title) to false
         Conn.Online -> when {
-            live?.kind == "unii" -> stringResource(R.string.chat_status_answering) to true
+            live?.kind == "unii" || answering -> stringResource(R.string.chat_status_answering) to true
             live?.kind == "tool" && (live.text.startsWith("Consultou a memória") || live.text.startsWith("Leu a conversa")) ->
                 stringResource(R.string.chat_status_memory) to true
             ui.busy -> (ui.wait ?: stringResource(R.string.chat_status_thinking)) to true
@@ -200,6 +215,29 @@ private fun statusLine(ui: ChatUi, recording: Boolean): Pair<String, Boolean> {
         }
     }
 }
+
+/**
+ * An answer is on its way to the screen: it streams, or the part already in is still being revealed ([Paces]).
+ * Held a moment past its end, so the hand-over from the live row to the logged one (a frame or two apart) never
+ * flickers the status.
+ */
+@Composable
+private fun answering(ui: ChatUi, paces: Paces): Boolean {
+    val now = paces.pacing || ui.items.any { it is ChatItem.Streaming && it.kind == "unii" }
+    var held by remember { mutableStateOf(now) }
+    LaunchedEffect(now) {
+        if (now) {
+            held = true
+        } else {
+            delay(ANSWER_HOLD_MS)
+            held = false
+        }
+    }
+    return now || held
+}
+
+/** How long the status keeps saying "respondendo" after the answer is all on screen. */
+private const val ANSWER_HOLD_MS = 150L
 
 /**
  * Conversa: one endless conversation. Older memory sits on top as summary blocks that open in place; the
@@ -218,6 +256,7 @@ fun ConversationScreen(
     listState: LazyListState = rememberLazyListState(),
     composer: TextFieldState = rememberTextFieldState(),
     today: LocalDate = LocalDate.now(),
+    greet: Greet = Greet.None,
 ) {
     val density = LocalDensity.current
     val recording = rec.status != RecStatus.Idle
@@ -235,9 +274,15 @@ fun ConversationScreen(
     // the image viewer belongs to the screen, not to its row: streaming can push the row out of the list
     var image by remember { mutableStateOf<Pair<Any, String?>?>(null) }
     val openImage = remember { { m: Any, d: String? -> image = m to d } }
+    // the answers' reading pace: a live row hands its pace to the logged row that replaces it
+    val paces = remember { Paces() }
+    // told before the rows compose, so the logged reply composed in this same frame finds the live one gone (cheap
+    // and idempotent: plain fields, nothing to do while no answer is live)
+    paces.rows(ui.items, ui.agentPage?.items.orEmpty())
+    val answering = answering(ui, paces)
 
     Box(modifier.fillMaxSize().background(Lumen.Ground)) {
-        CompositionLocalProvider(LocalImageOpener provides openImage) {
+        CompositionLocalProvider(LocalImageOpener provides openImage, LocalPaces provides paces) {
             AnimatedContent(
                 ui.agentPage,
                 transitionSpec = {
@@ -262,7 +307,7 @@ fun ConversationScreen(
             }
         }
 
-        TopBar(ui, recording, rec, actions, Modifier.padding(top = status + 4.dp, start = 12.dp, end = 12.dp))
+        TopBar(ui, recording, answering, rec, actions, Modifier.padding(top = status + 4.dp, start = 12.dp, end = 12.dp))
 
         AnimatedVisibility(
             showQuota && ui.agentPage == null,
@@ -295,7 +340,10 @@ fun ConversationScreen(
             Column {
                 // what Elumem offers to schedule: answered by a tap, right where the thumb is
                 OfferCards(if (ui.agentPage == null) offers else emptyList(), actions, Modifier.padding(horizontal = 16.dp))
-                Composer(composer, ui.busy, actions, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+                Composer(
+                    composer, ui.busy, actions, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    beckon = greet.beckon && !recording, focus = greet.focus,
+                )
             }
         }
         BackHandler(ui.agentPage != null) { actions.openAgent(null) }
@@ -410,6 +458,9 @@ private class Arrivals {
     }
 }
 
+/** How long the completion tick waits for a reply still being revealed to say so. */
+private const val TICK_SETTLE_MS = 100L
+
 /** When a streamed reply finished (for the completion tick): -1 = nothing to confirm. */
 private class Tick {
     var live = false
@@ -487,15 +538,20 @@ private fun Messages(ui: ChatUi, actions: ConversationActions, list: LazyListSta
         else if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0)
     }
 
-    // one soft tick when a streamed reply has finished and is there to read (never while it streams)
+    // one soft tick when a streamed reply has finished and is all on screen to read (never while it streams or is
+    // still being revealed)
     val tick = remember { Tick() }
-    LaunchedEffect(ui.items, ui.busy) {
-        val live = ui.items.any { it is ChatItem.Streaming && it.kind == "unii" }
+    val pacing = LocalPaces.current?.pacing == true
+    LaunchedEffect(ui.items, ui.busy, pacing) {
+        val live = pacing || ui.items.any { it is ChatItem.Streaming && it.kind == "unii" }
         val t = now()
         if (tick.live && !live) tick.dueAt = t
         tick.live = live
         if (live || tick.dueAt < 0 || ui.busy) return@LaunchedEffect
         if (ui.items.lastOrNull() is ChatItem.Assistant) {
+            // the logged reply takes over the live row's reveal as it is drawn, a frame later: let it say so
+            // (pacing then restarts this effect, and the tick waits for the reveal's end)
+            delay(TICK_SETTLE_MS)
             tick.dueAt = -1
             if (list.firstVisibleItemIndex <= 1) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
         } else if (t - tick.dueAt > CONTINUITY_MS * 2) {
@@ -634,8 +690,8 @@ private fun LoadingSkeleton(pad: PaddingValues) {
 }
 
 @Composable
-private fun TopBar(ui: ChatUi, recording: Boolean, rec: RecState, actions: ConversationActions, modifier: Modifier) {
-    val (status, active) = statusLine(ui, recording)
+private fun TopBar(ui: ChatUi, recording: Boolean, answering: Boolean, rec: RecState, actions: ConversationActions, modifier: Modifier) {
+    val (status, active) = statusLine(ui, recording, answering)
     val settingsLabel = stringResource(R.string.cd_settings)
     Row(
         modifier.fillMaxWidth().height(64.dp).glass(RoundedCornerShape(24.dp)).padding(start = 12.dp, end = 8.dp),
@@ -647,8 +703,9 @@ private fun TopBar(ui: ChatUi, recording: Boolean, rec: RecState, actions: Conve
                 .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                ElumemMark(markState(ui, recording), 32.dp, micLevel = if (recording) ({ rec.level }) else null)
+            // where the welcome story's mark lands
+            Box(Modifier.size(36.dp).introAnchor { mark = it }, contentAlignment = Alignment.Center) {
+                ElumemMark(markState(ui, recording, answering), 32.dp, micLevel = if (recording) ({ rec.level }) else null)
             }
             Column(Modifier.padding(start = 10.dp).weight(1f)) {
                 Text(stringResource(R.string.assistant_name), style = Elumem.type.brand, color = Lumen.Ink)
@@ -869,8 +926,24 @@ private fun NotificationPrime(actions: ConversationActions) {
 private enum class ComposerMode { Mic, Send, Stop }
 
 @Composable
-private fun Composer(state: TextFieldState, busy: Boolean, actions: ConversationActions, modifier: Modifier) {
+private fun Composer(
+    state: TextFieldState,
+    busy: Boolean,
+    actions: ConversationActions,
+    modifier: Modifier,
+    beckon: Boolean = false,
+    focus: Boolean = false,
+) {
     val haptics = LocalHapticFeedback.current
+    // the welcome story left to write: the field takes the focus, and the keyboard rises
+    val field = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focus) {
+        if (focus) {
+            runCatching { field.requestFocus() }
+            keyboard?.show()
+        }
+    }
     val images = remember { mutableStateListOf<Uri>() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(8)) { picked ->
         picked.forEach { if (it !in images && images.size < Images.MAX) images += it }
@@ -911,7 +984,10 @@ private fun Composer(state: TextFieldState, busy: Boolean, actions: Conversation
     val shape = RoundedCornerShape(32.dp)
     Column(
         modifier.graphicsLayer { translationY = -lift * liftPx }
-            .fillMaxWidth().glass(shape)
+            .fillMaxWidth()
+            // where the welcome story's dock lands
+            .introAnchor { composer = it }
+            .glass(shape)
             .drawWithCache {
                 // drawn inside the bounds, like border(): the outline is inset by half the stroke
                 val w = 1.dp.toPx()
@@ -952,7 +1028,7 @@ private fun Composer(state: TextFieldState, busy: Boolean, actions: Conversation
                 textStyle = Elumem.type.body.copy(color = Lumen.Ink),
                 cursorBrush = SolidColor(Lumen.Accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.weight(1f).heightIn(min = 56.dp).onFocusChanged { focused = it.isFocused }
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp).focusRequester(field).onFocusChanged { focused = it.isFocused }
                     .semantics { contentDescription = fieldLabel },
                 decorator = { inner ->
                     Box(Modifier.heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 16.dp), contentAlignment = Alignment.CenterStart) {
@@ -978,6 +1054,8 @@ private fun Composer(state: TextFieldState, busy: Boolean, actions: Conversation
             ) { m ->
                 when (m) {
                     ComposerMode.Mic -> Box(Modifier.sharedHero(SharedKeys.REC_HERO)) {
+                        // once, after the welcome story: the microphone asks to be tapped
+                        Beckon(beckon && !hasText, Modifier.matchParentSize())
                         OrbButton(LumenIcons.Mic, stringResource(R.string.cd_mic), actions::record)
                     }
                     ComposerMode.Send -> OrbButton(LumenIcons.ArrowUp, stringResource(R.string.cd_send), ::send, iconSize = 26.dp, haptic = false)

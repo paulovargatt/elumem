@@ -51,6 +51,7 @@ import { Price } from "./Price.ts";
 import { Brief } from "./Brief.ts";
 import { Profile } from "./Profile.ts";
 import { Senses } from "./Senses.ts";
+import { Source } from "./Source.ts";
 import { Hands } from "./Hands.ts";
 import { Heard } from "./Heard.ts";
 import { Morning } from "./Morning.ts";
@@ -70,6 +71,7 @@ import legal_css from "./web/legal.css" with { type: "file" };
 import mark_svg from "./web/mark.svg" with { type: "file" };
 import experimental_jpg from "./web/experimental.jpg" with { type: "file" };
 import og_png from "./web/og.png" with { type: "file" };
+import privacidade_html from "./web/privacidade.html" with { type: "file" };
 import style_css from "./web/style.css" with { type: "file" };
 
 // Types
@@ -327,6 +329,8 @@ const WEB: Record<string, string> = {
   "/legal.css"      : legal_css,
   "/mark.svg"       : mark_svg,
   "/og.png"         : og_png,
+  // the privacy policy the Play Console and the app point to
+  "/privacidade"    : privacidade_html,
   "/style.css"      : style_css,
 };
 
@@ -335,7 +339,7 @@ const WEB: Record<string, string> = {
 // the email, and SIGNED. The hello's node is written with it, so no
 // compactor call summarizes the three (with an email of up to 254 bytes,
 // a node of at most 512 bytes) and a new account owes nothing.
-const HELLO_LINE = "unii: olá{name}: Elumem, segundo cérebro; um só chat para sempre, memória em árvore (dias recentes com mais detalhe); guardar ideias, planos e decisões; lembra o passado (receita de pão de maio); pede que o usuário se apresente.";
+const HELLO_LINE = "unii: olá{name}: Elumem; tudo o que o usuário contar fica guardado nesta conversa sem fim e ele lembra quando precisar; pergunta o que anda ocupando a cabeça do usuário; já disse que dá para responder por voz.";
 const SIGNED     = "You're in! What should we start with?";
 // the most characters of a name the hello greets by (its line must fit a
 // node with it: Memory.ts NODE)
@@ -410,7 +414,7 @@ export namespace Chat {
     }
     mem.pay = tools.pay = wallet.pay;
     if (mem.count === 0) {
-      Memory.push(mem, [Chat.hello(Chat.name(user.id))]);
+      Memory.push(mem, [Chat.hello(Chat.first(Chat.name(user.id)))]);
     }
     chat.eye = Chat.eye(mem, Memory.turn(mem));
     mem.made = (l, i) => Chat.made(chat, l, i);
@@ -438,6 +442,17 @@ export namespace Chat {
     return (Access.member(Chat.cloud, user)?.name ?? "").replace(/\s+/g, " ").trim();
   }
 
+  // the name a hello greets with, as the app's welcome does: the first
+  // word, 2 to 24 letters and no abbreviation ("Dr."); else the whole
+  // name if it is short; else none ("")
+  export function first(name: string): string {
+    const word = name.split(" ")[0];
+    if (word.length >= 2 && word.length <= 24 && !word.endsWith(".")) {
+      return word;
+    }
+    return name.length <= 24 ? name : "";
+  }
+
   // a new chat's first message, greeting its user by name if the account
   // has one that fits; its line written with it (HELLO_LINE)
   export function hello(name: string): Log {
@@ -448,7 +463,8 @@ export namespace Chat {
   // what a turn's message starts with, past the view (so a change of it
   // rewrites no call's cached prefix): the time where the user is, which
   // the model has no other way to know, their profile, what the admin
-  // tells of them (Brief.ts), what their phone tells (Senses.ts), how
+  // tells of them (Brief.ts), that its own system's data on them is a
+  // call away (Source.ts), what their phone tells (Senses.ts), how
   // what was asked of the phone went (Hands.ts), how what it offered to
   // do stands (Offer.ts), their pending list (Todo.ts), a morning
   // message that was not sent (Morning.ts) and Elumem's own notes
@@ -462,7 +478,7 @@ export namespace Chat {
     const notes = Profile.notes(Profile.load(chat.mem.dir, "self"));
     const now = Date.now();
     const heard = night ? Heard.show(Heard.load(chat.mem.dir), now, tz, HEARD.get(user) ?? 0) : "";
-    const more = [Brief.show(Brief.load(chat.mem.dir)), Senses.show(Senses.load(chat.mem.dir), now, tz), Hands.show(Hands.load(chat.mem.dir), now, tz), Offer.show(Chat.cloud, user, now, tz), Todo.show(Todo.load(chat.mem.dir), now, tz), Morning.show(Chat.cloud, user, now, tz, night), heard].filter((text) => text !== "").map((text) => text + "\n\n").join("");
+    const more = [Brief.show(Brief.load(chat.mem.dir)), Source.show(Source.load(chat.mem.dir)), Senses.show(Senses.load(chat.mem.dir), now, tz), Hands.show(Hands.load(chat.mem.dir), now, tz), Offer.show(Chat.cloud, user, now, tz), Todo.show(Todo.load(chat.mem.dir), now, tz), Morning.show(Chat.cloud, user, now, tz, night), heard].filter((text) => text !== "").map((text) => text + "\n\n").join("");
     return { text: "Now: " + Clock.now(now, tz) + " (" + tz + ")\n\n" + profile + "\n\n" + more + notes + "\n\n", mark: false };
   }
 
@@ -1979,7 +1995,7 @@ export namespace Main {
         return api;
       }
       if (p === "/api/hello") {
-        return Response.json({ hello: HELLO, bills: cloud.billing.bills, github: cloud.billing.github !== null });
+        return Response.json({ hello: HELLO.split("\n\n")[0], bills: cloud.billing.bills, github: cloud.billing.github !== null });
       }
       if (p === "/api/delete") {
         return await Main.close(req);
@@ -2095,6 +2111,7 @@ export namespace Main {
     Remind.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.remind, undefined, again);
     Offer.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index);
     Morning.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.morning);
+    Heard.start((user) => !Main.given && Main.shard(user) === Main.index);
     if (config.NIGHT) {
       Night.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.night);
     }

@@ -10,6 +10,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -35,6 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -43,6 +47,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,6 +57,9 @@ import com.paulo.elumem.ui.brand.LocalMarkFrozenTime
 import com.paulo.elumem.ui.theme.Elumem
 import com.paulo.elumem.ui.theme.Lumen
 import com.paulo.elumem.ui.theme.Motion
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -79,17 +87,98 @@ fun ElumemWordmark(width: Dp, modifier: Modifier = Modifier, reveal: Boolean = f
             .width(width)
             .height(width * (148f / 720f))
             .semantics { heading() }
-            .graphicsLayer {
-                translationY = (1f - p.value) * 8.dp.toPx()
-                alpha = (p.value * 1.6f).coerceAtMost(1f)
-            }
-            .drawWithContent {
-                val scope = this
-                if (p.value >= 1f) scope.drawContent()
-                else clipRect(right = size.width * p.value) { scope.drawContent() }
-            },
+            .revealSweep { p.value },
     )
 }
+
+/**
+ * The wordmark's reveal: the content drawn in left to right at [p] (0..1) with a rise of 8 dp, the way the layers
+ * stack up. [p] is read in the draw phase only.
+ */
+fun Modifier.revealSweep(p: () -> Float): Modifier = this
+    .graphicsLayer {
+        val v = p()
+        translationY = (1f - v) * 8.dp.toPx()
+        alpha = (v * 1.6f).coerceAtMost(1f)
+    }
+    .drawWithContent {
+        val scope = this
+        val v = p()
+        if (v >= 1f) scope.drawContent()
+        else clipRect(right = size.width * v) { scope.drawContent() }
+    }
+
+/**
+ * A line revealed with the wordmark's sweep ([revealSweep]) after [delayMs]; with animations off, or the marks
+ * frozen (tests), it only fades in. The text is in the semantics from the start, whatever is drawn.
+ */
+@Composable
+fun RevealText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    delayMs: Int = 180,
+    textAlign: TextAlign = TextAlign.Center,
+) {
+    val still = Elumem.reducedMotion || LocalMarkFrozenTime.current != null
+    val p = remember(text) { Animatable(if (still) 1f else 0f) }
+    val fade = remember(text) { Animatable(if (still) 0f else 1f) }
+    LaunchedEffect(text) {
+        if (still) fade.animateTo(1f, tween(150))
+        else p.animateTo(1f, tween(900, delayMillis = delayMs, easing = CubicBezierEasing(.2f, .8f, .2f, 1f)))
+    }
+    Text(
+        text, style = style, color = color, textAlign = textAlign,
+        modifier = modifier.graphicsLayer { alpha = fade.value }.revealSweep { p.value },
+    )
+}
+
+/**
+ * Two rings leaving a round button (1.5 dp, in the accent), to ask for a tap: alpha .35 to 0, radius 1 to 1.6 times
+ * the button's, the second 350 ms after the first. [on]: they start [delayMs] in, then come again every [everyMs]
+ * (0: once). Drawn around the bounds this is given (match the button's), in the draw phase. Nothing with animations
+ * off; a still frame of both rings when the marks are frozen (tests).
+ */
+@Composable
+internal fun Beckon(on: Boolean, modifier: Modifier = Modifier, delayMs: Long = 900, everyMs: Long = 0) {
+    val reduced = Elumem.reducedMotion
+    val frozen = LocalMarkFrozenTime.current != null
+    val a = remember { Animatable(0f) }
+    val b = remember { Animatable(0f) }
+    LaunchedEffect(on, reduced, frozen) {
+        a.snapTo(0f)
+        b.snapTo(0f)
+        if (!on || reduced) return@LaunchedEffect
+        if (frozen) {
+            a.snapTo(.45f)
+            b.snapTo(.15f)
+            return@LaunchedEffect
+        }
+        delay(delayMs)
+        while (true) {
+            coroutineScope {
+                launch { a.snapTo(0f); a.animateTo(1f, tween(BECKON_MS, easing = Motion.EmphasizedDecelerate)) }
+                launch { delay(BECKON_GAP); b.snapTo(0f); b.animateTo(1f, tween(BECKON_MS, easing = Motion.EmphasizedDecelerate)) }
+            }
+            if (everyMs <= 0) break
+            delay((everyMs - BECKON_MS - BECKON_GAP).coerceAtLeast(0))
+        }
+    }
+    Box(
+        modifier.drawBehind {
+            val r = size.minDimension / 2f
+            val w = 1.5.dp.toPx()
+            for (v in floatArrayOf(a.value, b.value)) {
+                if (v <= 0f || v >= 1f) continue
+                drawCircle(Lumen.Accent.copy(alpha = .35f * (1f - v)), r * (1f + .6f * v), style = Stroke(w))
+            }
+        },
+    )
+}
+
+private const val BECKON_MS = 1100
+private const val BECKON_GAP = 350L
 
 /**
  * A centred modal on glass: title, body, and two actions (the right one is the confirm). It settles in with a
@@ -116,7 +205,11 @@ fun GlassDialog(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(title, style = Elumem.type.title.copy(fontSize = Elumem.type.title.fontSize * 0.9f), color = Lumen.Ink, modifier = Modifier.padding(end = 8.dp).semantics { heading() })
-            Text(body, style = Elumem.type.body, color = Lumen.Ink2, modifier = Modifier.padding(end = 8.dp))
+            // a long body (a disclosure) scrolls, so the buttons stay on screen with a large font
+            Text(
+                body, style = Elumem.type.body, color = Lumen.Ink2,
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 8.dp),
+            )
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 QuietButton(dismiss ?: androidx.compose.ui.res.stringResource(R.string.cancel), onDismiss)
                 QuietButton(confirm, onConfirm, color = if (danger) Lumen.Danger else Lumen.Accent)

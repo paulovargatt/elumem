@@ -18,6 +18,12 @@ object AppState {
     /** Set by the chat screen while it is shown: replies then arrive in the chat, not as notifications. */
     val chatOnScreen = MutableStateFlow(false)
 
+    /**
+     * The welcome story just ended, and how ([Intro]): a one-shot request the chat under it takes (and sets back to
+     * null) to reveal its hello and do what was chosen.
+     */
+    val intro = MutableStateFlow<Intro?>(null)
+
     /** Call once, on the main thread (ElumemApp.onCreate). */
     internal fun attach() {
         if (attached) return
@@ -28,3 +34,9 @@ object AppState {
         })
     }
 }
+
+/**
+ * How the welcome story was left: [Land] (skipped, or "só olhar": the chat, its microphone beckoning), [Type] (the
+ * field: the keyboard rises) or [Record] (the orb: a recording starts).
+ */
+enum class Intro { Land, Type, Record }

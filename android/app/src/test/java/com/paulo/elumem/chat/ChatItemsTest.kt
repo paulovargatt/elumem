@@ -53,6 +53,30 @@ class ChatItemsTest {
         assertNull(b.wait)
     }
 
+    @Test fun aLiveAnswerAlreadyLoggedShowsOnce() {
+        val v = ChatView()
+        v.hear(ServerMsg.Know(whole = mapOf("0" to Entry("user", "oi", "2026-12-06T10:00:00Z"))))
+        v.hear(ServerMsg.View(listOf(Part(0, 1)), 0))
+        v.live += Live("unii", "\n\nOlá! Tudo certo?")
+        assertEquals(listOf("day:2026-12-06", "m:0", "live:0"), build(v).items.map { it.key })
+        // the step ends: the reply is logged before the live text (all of it by then) is cleared
+        v.hear(ServerMsg.Know(whole = mapOf("1" to Entry("unii", "Olá! Tudo certo?", "2026-12-06T10:00:01Z"))))
+        v.hear(ServerMsg.View(listOf(Part(0, 1), Part(1, 1)), 0))
+        assertEquals(listOf("day:2026-12-06", "m:0", "m:1"), build(v).items.map { it.key })
+        // a new step's answer, after a call, is its own
+        v.hear(ServerMsg.Know(whole = mapOf("2" to Entry("tool", "date {}", "2026-12-06T10:00:02Z"))))
+        v.hear(ServerMsg.View(listOf(Part(0, 1), Part(1, 1), Part(2, 1)), 0))
+        v.live.clear()
+        v.live += Live("unii", "Olá")
+        assertEquals("live:0", build(v).items.last().key)
+        // nor is one that only starts like the last reply (the user wrote while it was said)
+        v.hear(ServerMsg.Know(whole = mapOf("3" to Entry("unii", "Olá! Tudo certo por aqui.", "2026-12-06T10:00:03Z"))))
+        v.hear(ServerMsg.View(listOf(Part(0, 1), Part(1, 1), Part(2, 1), Part(3, 1)), 0))
+        v.live.clear()
+        v.live += Live("unii", "Olá! Tudo")
+        assertEquals("live:0", build(v).items.last().key)
+    }
+
     @Test fun openBlocksNestTheirHalves() {
         val v = coldView()
         v.openPart(64, 32)

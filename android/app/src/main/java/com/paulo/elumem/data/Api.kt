@@ -79,7 +79,11 @@ object Api {
             val ok = runCatching { json.decodeFromString(CodeOk.serializer(), text) }.getOrNull()
                 ?: return Redeem.Fail(ctx.getString(R.string.err_server))
             val account = ok.user.account()
-            Session.store(ctx, ok.token, account)
+            // the welcome story, for an account that never wrote and never saw it on this phone (an older server
+            // says neither: no story); whether the server reflects at night, for the story to promise it or not
+            val intro = ok.fresh && account.id !in Session.introSeen(ctx)
+            ui(ctx).edit().putBoolean("night", ok.night).apply()
+            Session.store(ctx, ok.token, account, intro)
             return Redeem.Ok(account)
         }
     }
@@ -89,7 +93,12 @@ object Api {
         call(ctx, Request.Builder().url(url(ctx, "api/app")).build()).use {
             if (!it.isSuccessful) return null
             val dto = json.decodeFromString(AppDto.serializer(), it.body.string())
-            dto.user?.let { u -> Session.refresh(ctx, u.account()) }
+            dto.user?.let { u ->
+                Session.refresh(ctx, u.account())
+                // they wrote meanwhile (on the web): the story still pending here is no longer theirs to hear
+                if (dto.fresh == false && Session.intro(ctx).value == u.account().id) Session.introDone(ctx)
+            }
+            dto.night?.let { ui(ctx).edit().putBoolean("night", it).apply() }
             AppInfo(dto.voice, dto.push, dto.quota?.pct, dto.quota?.blocked ?: false)
         }
     }.getOrNull()
@@ -154,12 +163,16 @@ object Api {
 
     /**
      * GET /api/pages/<name>: a page's HTML, as text for the app's shut-in viewer (PageScreen). The session goes
-     * with this request only: the viewer itself never talks to the server.
+     * with this request only: the viewer itself never talks to the server. Asked as JSON, because a proxy on the
+     * way may rewrite the scripts of an HTML answer (Cloudflare's Rocket Loader) and never touches JSON; a server
+     * from before that answers the document itself, taken as it comes.
      */
     suspend fun page(ctx: Context, name: String): PageDoc = runCatching {
         val u = url(ctx, "api/pages").newBuilder().addPathSegment(name).build()
-        call(ctx, Request.Builder().url(u).build()).use {
+        call(ctx, Request.Builder().url(u).header("Accept", "application/json").build()).use {
             when {
+                it.isSuccessful && it.body.contentType()?.subtype == "json" ->
+                    json.decodeFromString(PageJson.serializer(), it.body.string()).html?.let(PageDoc::Ok) ?: PageDoc.Offline
                 it.isSuccessful -> PageDoc.Ok(it.body.string())
                 it.code == 404 -> PageDoc.Gone
                 else -> PageDoc.Offline
@@ -286,6 +299,8 @@ object Api {
 
     private suspend fun call(ctx: Context, req: Request): Response = client(ctx).newCall(req).await()
 
+    private fun ui(ctx: Context) = ctx.applicationContext.getSharedPreferences("ui", Context.MODE_PRIVATE)
+
     private suspend fun url(ctx: Context, path: String): HttpUrl =
         Session.server(ctx).toHttpUrl().newBuilder().addPathSegments(path).build()
 
@@ -325,14 +340,20 @@ object Api {
     @Serializable internal data class UserDto(val id: JsonPrimitive, val login: String = "", val name: String = "", val admin: Boolean = false) {
         fun account() = Account(id.content, login, name.ifBlank { login }, admin)
     }
-    @Serializable private data class CodeOk(val token: String, val user: UserDto)
+    /** [fresh]: the account never wrote (the welcome story); [night]: the server reflects at night. */
+    @Serializable private data class CodeOk(val token: String, val user: UserDto, val fresh: Boolean = false, val night: Boolean = true)
     @Serializable private data class QuotaDto(val blocked: Boolean = false, val pct: Int? = null)
-    @Serializable private data class AppDto(val voice: String = "server", val push: Boolean = false, val user: UserDto? = null, val quota: QuotaDto? = null)
+    @Serializable private data class AppDto(
+        val voice: String = "server", val push: Boolean = false, val user: UserDto? = null, val quota: QuotaDto? = null,
+        val fresh: Boolean? = null, val night: Boolean? = null,
+    )
     @Serializable private data class PushConfigDto(
         val projectId: String = "", val gcmSenderId: String = "", val applicationId: String = "",
         val apiKey: String = "", val storageBucket: String? = null, val version: String = "",
     )
     @Serializable private data class Took(val kind: String = "")
+    /** A page as JSON: its document as served (its name and title too, which the caller already has). */
+    @Serializable private data class PageJson(val html: String? = null)
     @Serializable internal data class Answer(val error: String? = null, val status: Int? = null, val text: String? = null)
 }
 

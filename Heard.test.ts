@@ -148,6 +148,43 @@ test("a night's reading: by conversation and day, in the user's zone, up to wher
   expect(fs.existsSync(dir + "/heard.json")).toBe(false);
 });
 
+test("the sweep: what aged out goes for every user this process holds, night or not", async () => {
+  await Disk.synced();
+  const now = Date.now();
+  const file = (user: string) => DIR + "/users/" + user + "/heard.json";
+  for (const user of ["20", "21"]) {
+    fs.mkdirSync(DIR + "/users/" + user, { recursive: true });
+    fs.writeFileSync(file(user), JSON.stringify({ next: 3, msgs: [
+      { n: 1, chat: "Ana", group: false, from: "Ana", me: false, text: "velha", at: now - 4 * DAY },
+      { n: 2, chat: "Ana", group: false, from: "Ana", me: false, text: "nova", at: now - HOUR },
+    ] }));
+  }
+  const stop = Heard.start((user) => user === "20", 1e9);
+  stop();
+  expect(Heard.load(DIR + "/users/20").msgs.map((m) => m.text)).toEqual(["nova"]);
+  // another process's user is left to it
+  expect(Heard.load(DIR + "/users/21").msgs.map((m) => m.text)).toEqual(["velha", "nova"]);
+});
+
+test("a phone that stopped telling: the sweep drops what aged out, nothing else", async () => {
+  const dir = DIR + "/users/9";
+  const messages = [
+    { chat: "Ana", from: "Ana", text: "velha", at: NOW - 2.5 * 864e5 },
+    { chat: "Ana", from: "Ana", text: "nova", at: NOW - 36e5 },
+  ];
+  expect(await take(dir, { messages })).toBeNull();
+  await Disk.synced();
+  // the night a day later: nothing aged yet, nothing goes
+  Heard.forget(dir, 0, NOW + 864e5 / 4);
+  expect(Heard.load(dir).msgs.map((m) => m.text)).toEqual(["velha", "nova"]);
+  // a day on: the old one is past 3 days
+  Heard.forget(dir, 0, NOW + 864e5);
+  expect(Heard.load(dir).msgs.map((m) => m.text)).toEqual(["nova"]);
+  await Disk.synced();
+  Heard.forget(dir, 0, NOW + 4 * 864e5);
+  expect(fs.existsSync(dir + "/heard.json")).toBe(false);
+});
+
 test("too much for a night: the newest are read, and it is said how many were not", async () => {
   const dir = DIR + "/users/4";
   const messages = Array.from({ length: 100 }, (_, i) => ({ chat: "Obra", group: true, from: "Mestre", text: String(i).padStart(3, "0") + " " + "y".repeat(296), at: NOW - HOUR + i * 1000 }));

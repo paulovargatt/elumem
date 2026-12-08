@@ -2,6 +2,7 @@ package com.paulo.elumem.ui
 
 import android.app.Application
 import android.net.Uri
+import android.webkit.ConsoleMessage
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import androidx.compose.foundation.background
@@ -86,7 +87,11 @@ class PagesTest {
         assertEquals("<!doctype html>$meta<!-- <head> --><p>x</p>", PageSandbox.seal("<!-- <head> --><p>x</p>"))
         assertEquals("<!doctype html>$meta", PageSandbox.seal(""))
         assertTrue(PageSandbox.POLICY.startsWith("default-src 'none'"))
+        // its own scripts run, eval too (as the server lets a browser), and nothing comes from anywhere
+        assertTrue(PageSandbox.POLICY.contains("script-src 'unsafe-inline' 'unsafe-eval';"))
+        assertTrue(PageSandbox.POLICY.contains("form-action 'none'"))
         assertFalse(PageSandbox.POLICY.contains("http"))
+        assertFalse(PageSandbox.POLICY.contains("'self'"))
         assertFalse(PageSandbox.POLICY.contains("*"))
     }
 
@@ -103,6 +108,10 @@ class PagesTest {
         assertFalse(s.javaScriptCanOpenWindowsAutomatically)
         assertFalse(s.supportMultipleWindows())
         assertTrue(s.mediaPlaybackRequiresUserGesture)
+        // the defaults of a chrome client (no permission granted), and what the page logs is only read, never answered
+        val chrome = view.webChromeClient
+        assertTrue(chrome is PageSandbox.PageChrome)
+        assertFalse(chrome!!.onConsoleMessage(ConsoleMessage("Uncaught ReferenceError: upd is not defined", "", 3, ConsoleMessage.MessageLevel.ERROR)))
     }
 
     @Test fun nothingIsFetchedAndThePageGoesNowhere() {
@@ -136,6 +145,22 @@ class PagesTest {
             assertEquals("/api/pages", list.requestUrl!!.encodedPath)
             assertEquals("Bearer tok-123", list.getHeader("Authorization"))
 
+            // asked as JSON (no proxy on the way rewrites its scripts), the document read out of it
+            val served = "<!DOCTYPE html><script>(function(w){})(window)</script><html><body><h1>Viagem \"Lisboa\"</h1></body></html>"
+            val answer = buildJsonObject { put("name", "viagem"); put("title", "Viagem a Lisboa"); put("html", served) }.toString()
+            env.server.enqueue(json(200, answer))
+            assertEquals(PageDoc.Ok(served), Api.page(env.ctx, "viagem"))
+            val asked = env.server.takeRequest(5, TimeUnit.SECONDS)!!
+            assertEquals("/api/pages/viagem", asked.requestUrl!!.encodedPath)
+            assertEquals("application/json", asked.getHeader("Accept"))
+            assertEquals("Bearer tok-123", asked.getHeader("Authorization"))
+            env.server.enqueue(json(200, """{"name":"viagem"}"""))
+            assertEquals(PageDoc.Offline, Api.page(env.ctx, "viagem"))
+            env.server.takeRequest(5, TimeUnit.SECONDS)
+            env.server.enqueue(json(200, "<html>"))
+            assertEquals(PageDoc.Offline, Api.page(env.ctx, "viagem"))
+            env.server.takeRequest(5, TimeUnit.SECONDS)
+            // a server from before: the document itself, as it comes
             env.server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/html; charset=utf-8").setBody(doc))
             assertEquals(PageDoc.Ok(doc), Api.page(env.ctx, "viagem"))
             assertEquals("/api/pages/viagem", env.server.takeRequest(5, TimeUnit.SECONDS)!!.requestUrl!!.encodedPath)

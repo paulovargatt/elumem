@@ -3,9 +3,10 @@
 // `bun test --isolate Pages.test.ts`. The pages Elumem writes for its
 // user (Pages.ts): written, rewritten, listed newest first, removed,
 // capped (name, title, size, count); the tools that reach them
-// (Skills.ts page and pages: the master's only, never the night's); and
-// the app's routes, whose document a browser runs with no origin and no
-// request out.
+// (Skills.ts page and pages: the master's only, never the night's); the
+// app's routes, whose document a browser runs with no origin and no
+// request out, as HTML or as JSON; the shim served first in it; and what
+// a page's save tells the model would keep it from working.
 
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
@@ -133,16 +134,34 @@ test("Pages.http: the app's list, a document shut in, delete; each user their ow
 
   const page = await get("/api/pages/viagem", ana);
   expect(page!.status).toBe(200);
-  expect(await page!.text()).toBe(DOC);
+  expect(await page!.text()).toBe(Pages.served(DOC));
   expect(page!.headers.get("content-type")).toBe("text/html; charset=utf-8");
-  expect(page!.headers.get("cache-control")).toBe("no-store");
+  expect(page!.headers.get("cache-control")).toBe("no-store, no-transform");
   const policy = page!.headers.get("content-security-policy")!;
-  // no origin (so no cookie, no call as the user), scripts of its own only, no request out
-  expect(policy).toStartWith("sandbox allow-scripts allow-modals;");
+  // no origin (so no cookie, no call as the user), scripts of its own only, no request out;
+  // a form's submit event fires, and nothing is sent
+  expect(policy).toStartWith("sandbox allow-scripts allow-modals allow-forms;");
   expect(policy).not.toContain("allow-same-origin");
+  expect(policy).not.toContain("allow-top-navigation");
+  expect(policy).not.toContain("allow-popups");
   expect(policy).toContain("default-src 'none'");
+  expect(policy).toContain("script-src 'unsafe-inline' 'unsafe-eval';");
   expect(policy).toContain("form-action 'none'");
-  expect(policy).not.toMatch(/https?:|\*/);
+  expect(policy).not.toMatch(/https?:|\*|'self'/);
+
+  // what the app asks for: JSON, which no proxy on the way rewrites
+  const json = (path: string, user: any, accept = "application/json") => Pages.http(new Request("http://x" + path, { headers: { accept } }), user);
+  const doc = await json("/api/pages/viagem", ana);
+  expect(doc!.status).toBe(200);
+  expect(doc!.headers.get("content-type")).toStartWith("application/json");
+  expect(doc!.headers.get("cache-control")).toBe("no-store");
+  expect(await doc!.json()).toEqual({ name: "viagem", title: "Viagem", html: Pages.served(DOC) });
+  expect(await (await json("/api/pages/viagem", ana, "application/json, text/plain, */*"))!.json()).toEqual({ name: "viagem", title: "Viagem", html: Pages.served(DOC) });
+  expect((await json("/api/pages/viagem", ana, "text/html"))!.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect((await json("/api/pages/viagem", bia))!.status).toBe(404);
+  expect((await json("/api/pages/constructor", ana))!.status).toBe(404);
+  // what is kept is the model's own document, untouched
+  expect(Pages.read(Pages.dir("5"), "viagem")).toBe(DOC);
 
   // another's page, one that isn't, a path for a name
   expect((await get("/api/pages/viagem", bia))!.status).toBe(404);
@@ -156,4 +175,132 @@ test("Pages.http: the app's list, a document shut in, delete; each user their ow
   expect((await post({ name: "viagem" }, ana))!.status).toBe(404);
   expect((await get("/api/pages/viagem", ana))!.status).toBe(404);
   expect((await (await get("/api/pages", ana))!.json()).pages.map((p: any) => p.name)).toEqual(["obra"]);
+});
+
+test("Pages.served: the shim right after the doctype, or after one given; the stored page and pages() untouched", async () => {
+  const shim = Pages.served("<!doctype html>").slice("<!doctype html>".length);
+  expect(shim).toStartWith("<script>");
+  expect(shim).toEndWith("</script>");
+  expect(shim.length).toBeLessThan(1536);
+  expect(shim).not.toMatch(/https?:|fetch|XMLHttpRequest/);
+  expect(Pages.served(DOC)).toBe("<!doctype html>" + shim + DOC.slice("<!doctype html>".length));
+  expect(Pages.served("  <!DOCTYPE html>\n<p>x</p>")).toBe("  <!DOCTYPE html>" + shim + "\n<p>x</p>");
+  // none of its own (a doctype after a comment is none): one is given, as the app's seal does
+  expect(Pages.served("<!-- <!doctype html> --><p>x</p>")).toBe("<!doctype html>" + shim + "<!-- <!doctype html> --><p>x</p>");
+  expect(Pages.served("")).toBe("<!doctype html>" + shim);
+
+  const dir = DIR + "/users/7";
+  const skill = Skills.of(cloud, "7", dir);
+  await skill.call("page", { name: "plano", title: "Plano", html: DOC }, false);
+  expect(fs.readFileSync(dir + "/pages/plano.html", "utf8")).toBe(DOC);
+  expect(await skill.call("pages", { name: "plano" }, false)).toEqual({ text: DOC, fail: false });
+});
+
+test("the shim: storage in memory where there is none or it throws, randomUUID where it is missing", () => {
+  const code = /^<!doctype html><script>([\s\S]*)<\/script>$/.exec(Pages.served(""))![1];
+  // a sandboxed page with no origin: storage throws; an older WebView: no randomUUID
+  const bytes = (a: Uint8Array) => crypto.getRandomValues(a);
+  const win: any = { crypto: { getRandomValues: bytes } };
+  Object.defineProperty(win, "localStorage", { configurable: true, get: () => { throw new Error("SecurityError"); } });
+  Object.defineProperty(win, "sessionStorage", { configurable: true, get: () => null });
+  new Function("window", code)(win);
+  for (const store of [win.localStorage, win.sessionStorage]) {
+    expect(store.getItem("n")).toBe(null);
+    store.setItem("n", 5);
+    store.setItem("__proto__", "x");
+    expect(store.getItem("n")).toBe("5");
+    expect(store.getItem("__proto__")).toBe("x");
+    expect(store.length).toBe(2);
+    expect(store.key(0)).toBe("n");
+    expect(store.key(2)).toBe(null);
+    store.removeItem("n");
+    expect(store.length).toBe(1);
+    store.clear();
+    expect(store.length).toBe(0);
+  }
+  expect(win.localStorage).not.toBe(win.sessionStorage);
+  const ids = [win.crypto.randomUUID(), win.crypto.randomUUID()];
+  for (const id of ids) {
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  }
+  expect(ids[0]).not.toBe(ids[1]);
+
+  // a storage that works and a randomUUID there are left as they are
+  const real = { getItem: () => "real", setItem: () => {}, removeItem: () => {} };
+  const mine = () => "mine";
+  const fine: any = { localStorage: real, sessionStorage: real, crypto: { getRandomValues: bytes, randomUUID: mine } };
+  new Function("window", code)(fine);
+  expect(fine.localStorage).toBe(real);
+  expect(fine.crypto.randomUUID).toBe(mine);
+  // no crypto at all, a window that refuses everything: nothing thrown
+  expect(() => new Function("window", code)({})).not.toThrow();
+  expect(() => new Function("window", code)(Object.freeze({ crypto: Object.freeze({ getRandomValues: bytes }) }))).not.toThrow();
+});
+
+test("Pages.set: what would keep a page from working is told back, and the page is still saved", async () => {
+  const dir = DIR + "/users/8/pages";
+  const broken = [
+    "<!doctype html><html><head>",
+    "<script src=\"https://cdn.jsdelivr.net/npm/chart.js\"></script>",
+    "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter\">",
+    "</head><body><img src=\"https://example.com/a.png\">",
+    "<script type=\"application/json\">{ not: js }</script>",
+    "<script>",
+    "var total = 0;",
+    "function soma() { total = total +; }",
+    "</script>",
+    "<script>fetch('/api/x')</script>",
+    "</body></html>",
+  ].join("\n");
+  const said = Pages.set(dir, "quebrada", "Quebrada", broken, 1);
+  expect(said.fail).toBe(false);
+  expect(said.text).toStartWith("Saved page quebrada (\"Quebrada\", ");
+  expect(said.text).toContain(" But: script 1 loads https://cdn.jsdelivr.net/npm/chart.js, which never loads; ");
+  expect(said.text).toContain("script 3 has a syntax error: ");
+  expect(said.text).toContain("a stylesheet from https://fonts.googleapis.com/css2?family=Inter");
+  expect(said.text).toContain("a picture from https://example.com/a.png");
+  // only what surely breaks it: a fetch may be what one button does, and fails alone
+  expect(said.text).not.toContain("script 2");
+  expect(said.text).not.toContain("script 4");
+  expect(said.text).toEndWith("Rewrite it once with page(), whole, with everything inline.");
+  expect(Pages.read(dir, "quebrada")).toBe(broken);
+  expect(Pages.problems("<script type=module>import { x } from 'https://esm.sh/x'; x()</script>")).toEqual(["script 1 imports https://esm.sh/x, which never loads"]);
+
+  // a clean page: nothing more said, whatever modern JavaScript it holds
+  const clean = "<!doctype html><body><input id=a oninput=\"upd()\"><style>b { background: url(data:image/png;base64,AA) }</style>" +
+    "<img src=\"data:image/png;base64,AA\"><script>\nconst s = localStorage.getItem('n') ?? '0';\nclass A { #x = 1; get x() { return this.#x } }\n" +
+    "function upd() { document.getElementById('a').value = `${new A().x}`; }\n<!-- an old comment\n</script></body>";
+  expect(Pages.problems(clean)).toEqual([]);
+  expect(Pages.set(dir, "limpa", "Limpa", clean).text).toEndWith("say in a line what it is.");
+  expect(Pages.problems(DOC)).toEqual([]);
+
+  // what a comment holds loads nothing; a "<!--" inside a script is code, and the scripts after it are read
+  expect(Pages.problems("<!-- <script src=\"https://cdn.x/a.js\"></script> <img src=\"https://x/a.png\"> -->")).toEqual([]);
+  expect(Pages.problems("<script>var s = '<!--';</script><img src=\"https://x/b.png\">")).toEqual(["a picture from https://x/b.png, which never shows"]);
+  expect(Pages.problems("<p>İİİ <!-- x --></p><script>if (a) { b(); }}</script>")[0]).toMatch(/^script 1 has a syntax error: .*, so none of it runs$/);
+  // a brace too many: JSC only says "Parser error", so the model is told what it usually means
+  expect(Pages.problems("<script>function f() { return 1; }}</script>")[0]).toContain("(a } or ) too many, or one missing)");
+
+  // read, never run: no Bun macro (nor anything else) runs while a page is checked
+  const marker = DIR + "/macro-ran";
+  fs.writeFileSync(DIR + "/macro.ts", "import * as fs from \"node:fs\";\nexport function run() { fs.writeFileSync(" + JSON.stringify(marker) + ", \"x\"); return 1; }\n");
+  const macro = "<script>import { run } from \"" + DIR + "/macro.ts\" with { type: \"macro\" }; run();</script>" +
+    "<script type=module>import { run } from \"" + DIR + "/macro.ts\" with { type: \"\\u006dacro\" }; run();</script>";
+  expect(Pages.problems(macro)[0]).toStartWith("script 1 has a syntax error: ");
+  Pages.set(dir, "macro", "Macro", macro);
+  expect(fs.existsSync(marker)).toBe(false);
+
+  // told at most a few, then how many more
+  const many = Array.from({ length: 9 }, (_, i) => "<script src=\"https://cdn.example/" + i + ".js\"></script>").join("");
+  expect(Pages.problems(many)).toHaveLength(7);
+  expect(Pages.problems(many)[6]).toBe("3 more like these");
+
+  // scripts never closed: read once, not once per opening tag
+  const unclosed = "<script>".repeat(12_800);
+  const t0 = performance.now();
+  expect(Pages.problems(unclosed)).toEqual([]);
+  expect(performance.now() - t0).toBeLessThan(150);
+  const tail = Pages.problems("<script>a(</script><script>ok()</script><script>b(");
+  expect(tail).toHaveLength(1);
+  expect(tail[0]).toStartWith("script 1 has a syntax error: ");
 });

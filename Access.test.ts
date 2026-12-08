@@ -334,6 +334,28 @@ test("/api/app: signed out, signed in with the quota (no money)", async () => {
   expect(await Access.http(cloud, new Request(SITE + "/api/other"), null, ctx)).toBeNull();
 });
 
+test("fresh: who never wrote is told who Elumem is, once, by the app (/api/code and /api/app)", async () => {
+  fresh_fails();
+  const id = made("novo@x.com");
+  const { code } = Access.issue(cloud, id, "test");
+  const out = await (await http(post("/api/code", { code })))!.json();
+  expect(out.fresh).toBe(true);
+  expect(out.night).toBe(true);
+  const auth = { authorization: "Bearer " + out.token };
+  const app = async () => (await (await http(new Request(SITE + "/api/app", { headers: auth })))!.json());
+  expect(await app()).toMatchObject({ fresh: true, night: true });
+  // the hello alone (one entry of Memory.ts's 16 bytes): still fresh
+  fs.mkdirSync(DIR + "/users/" + id, { recursive: true });
+  fs.writeFileSync(DIR + "/users/" + id + "/main.index", Buffer.alloc(16));
+  expect((await app()).fresh).toBe(true);
+  // they wrote: not any more
+  fs.writeFileSync(DIR + "/users/" + id + "/main.index", Buffer.alloc(32));
+  expect((await app()).fresh).toBe(false);
+  expect(Access.fresh(id)).toBe(false);
+  // signed out: nothing of it
+  expect(await (await http(new Request(SITE + "/api/app")))!.json()).not.toHaveProperty("fresh");
+});
+
 test("revoke: one session by its sid, then all; triggers clear their info and tokens", () => {
   const id = made("rev@x.com");
   const tokens = [0, 1, 2].map(() => Cloud.session(cloud, { id, name: "rev@x.com" }));

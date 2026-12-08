@@ -116,8 +116,14 @@ sealed interface ChatItem {
     /** A logged server note, translated to pt-BR when known. */
     data class Note(val id: Int?, val text: String, val date: Long? = null, override val depth: Int = 0, override val key: String = "m:$id") : ChatItem
 
-    /** What the model is producing right now ([kind]: "mind", "unii", "tool" — for a tool, [text] is its label). */
-    data class Streaming(val index: Int, val text: String, val kind: String, val blocks: List<MdBlock> = emptyList(), override val key: String = "live:$index") : ChatItem {
+    /**
+     * What the model is producing right now ([kind]: "mind", "unii", "tool" — for a tool, [text] is its label).
+     * [cuts]: where [text] can be cut ([Md.parse]), for the answer ("unii"), which is revealed at a reading pace.
+     */
+    data class Streaming(
+        val index: Int, val text: String, val kind: String, val blocks: List<MdBlock> = emptyList(), override val key: String = "live:$index",
+        val cuts: List<MdCut> = emptyList(),
+    ) : ChatItem {
         override val depth: Int get() = 0
     }
 

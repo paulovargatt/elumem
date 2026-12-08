@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +38,10 @@ object Session {
     private val TOKEN = stringPreferencesKey("token")
     private val ACCOUNT = stringPreferencesKey("account")
     private val SERVER = stringPreferencesKey("server")
+    /** The account whose welcome story is still to be told on this phone (set as it signs in, if it never wrote). */
+    private val INTRO = stringPreferencesKey("intro")
+    /** The accounts that have seen the story on this phone (in prefs "ui"; kept across sign-outs: ids only). */
+    private const val SEEN = "intro_seen"
 
     @Serializable
     private data class Saved(val id: String, val login: String, val name: String, val admin: Boolean)
@@ -44,6 +49,7 @@ object Session {
     /** Everything loaded once per process; reads after the first are from memory. */
     private class Held(val store: DataStore<Preferences>, val scope: CoroutineScope, first: Preferences) {
         val account = MutableStateFlow(first[ACCOUNT]?.let(::decode))
+        val intro = MutableStateFlow(first[INTRO])
         @Volatile var token: String? = first[TOKEN]
         // an override only in debug builds; a release talks to BuildConfig.SERVER alone
         @Volatile var server: String = (if (BuildConfig.DEBUG) first[SERVER] else null) ?: BuildConfig.SERVER
@@ -66,6 +72,29 @@ object Session {
 
     suspend fun token(ctx: Context): String? = held(ctx).token
 
+    /** Hot; the id of the account whose welcome story is still to be told, or null. */
+    fun intro(ctx: Context): StateFlow<String?> = held(ctx).intro.asStateFlow()
+
+    /**
+     * The welcome story was told (or its account wrote elsewhere): it is not told again, and this phone remembers
+     * the account saw it, even after a sign-out. Not cancellable: the story's screen goes away as this runs.
+     */
+    suspend fun introDone(ctx: Context) = withContext(NonCancellable) {
+        val h = held(ctx)
+        val id = h.intro.value ?: h.account.value?.id
+        h.store.edit { it.remove(INTRO) }
+        h.intro.value = null
+        if (id != null) {
+            val prefs = ctx.applicationContext.getSharedPreferences("ui", Context.MODE_PRIVATE)
+            val seen = HashSet(prefs.getStringSet(SEEN, null).orEmpty())
+            if (seen.add(id)) prefs.edit().putStringSet(SEEN, seen).apply()
+        }
+    }
+
+    /** The accounts that have seen the welcome story on this phone. */
+    internal fun introSeen(ctx: Context): Set<String> =
+        ctx.applicationContext.getSharedPreferences("ui", Context.MODE_PRIVATE).getStringSet(SEEN, null).orEmpty()
+
     /** The server base URL (no trailing slash): BuildConfig.SERVER unless overridden. */
     suspend fun server(ctx: Context): String = held(ctx).server
 
@@ -78,18 +107,28 @@ object Session {
     }
 
     /**
-     * Best-effort: unregisters push and ends the session on the server, then clears local state. Not cancellable:
-     * the screen that asked goes away as the account does (or is recreated meanwhile), and a sign-out must finish.
+     * Best-effort: the server forgets what this phone told of itself (where it was, its calendar, what it
+     * overheard on WhatsApp: the same as turning those switches off) and its push, then the session ends there, then
+     * local state is cleared. The three go together within [FORGET_MS], so a slow one never leaves the logout,
+     * which revokes access, without its own [LOGOUT_MS]. Not cancellable: the screen that asked goes away as the
+     * account does (or is recreated meanwhile), and a sign-out must finish.
      */
     suspend fun signOut(ctx: Context) = withContext(NonCancellable) {
         if (held(ctx).token != null) {
-            withTimeoutOrNull(6_000) {
-                runCatching { Push.off(ctx) }
-                runCatching { Api.logout(ctx) }
+            withTimeoutOrNull(FORGET_MS) {
+                coroutineScope {
+                    launch { runCatching { Api.senses(ctx, """{"place":null,"events":null}""") } }
+                    launch { runCatching { Api.heard(ctx, """{"messages":null}""") } }
+                    launch { runCatching { Push.off(ctx) } }
+                }
             }
+            withTimeoutOrNull(LOGOUT_MS) { runCatching { Api.logout(ctx) } }
         }
         clear(ctx)
     }
+
+    private const val FORGET_MS = 3_500L
+    private const val LOGOUT_MS = 3_000L
 
     // ---- internal ----
 
@@ -97,12 +136,18 @@ object Session {
     internal fun tokenNow(ctx: Context): String? = held(ctx).token
     internal fun serverNow(ctx: Context): String = held(ctx).server
 
-    internal suspend fun store(ctx: Context, token: String, account: Account) {
+    /**
+     * A new session. [intro]: its account is to hear the welcome story, written in the same edit as the token, and
+     * told before the account, so the first signed-in screen already knows (the chat never flashes before it).
+     */
+    internal suspend fun store(ctx: Context, token: String, account: Account, intro: Boolean = false) {
         val h = held(ctx)
         h.store.edit {
             it[TOKEN] = token
             it[ACCOUNT] = encode(account)
+            if (intro) it[INTRO] = account.id else it.remove(INTRO)
         }
+        h.intro.value = if (intro) account.id else null
         h.token = token
         h.account.value = account
     }
@@ -128,8 +173,10 @@ object Session {
         h.store.edit {
             it.remove(TOKEN)
             it.remove(ACCOUNT)
+            it.remove(INTRO)
         }
         h.token = null
+        h.intro.value = null
         h.account.value = null
         // a recording going on belongs to this account too: never let it reach the next one to sign in
         runCatching { Recorder.discard(ctx) }

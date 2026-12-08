@@ -180,7 +180,8 @@ class SensesTest {
         server.enqueue(ok())
         Senses.setCalendar(ctx, true)
         take()
-        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        // signing out: the senses and WhatsApp forgotten on the server, then the logout
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(200).setBody("{}")) }
         Session.signOut(ctx)
         assertEquals(Senses.Choice(), Senses.choice(ctx).value)
         assertFalse(env.sensesJob)

@@ -192,7 +192,8 @@ class HeardTest {
     @Test fun signedOutNothingIsSentAndTheChoiceGoes() = runBlocking {
         Heard.set(ctx, true)
         Heard.take(ctx, ana(HeardLine("Ana", "Oi", t0)))
-        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        // signing out: the senses and WhatsApp forgotten on the server, then the logout
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(200).setBody("{}")) }
         Session.signOut(ctx)
         assertFalse(Heard.on(ctx).value)
         assertEquals(0, Heard.waiting(ctx))

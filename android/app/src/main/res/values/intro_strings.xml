@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the welcome story, told once to an account that never wrote (ui/screens/IntroScreen.kt) -->
+    <string name="intro_skip">Pular</string>
+    <string name="intro_next">Continuar</string>
+    <string name="intro_step">Passo %1$d de %2$d</string>
+    <string name="intro_1_title_named">Olá, %1$s.</string>
+    <string name="intro_1_title">Olá!</string>
+    <string name="intro_1_body">Eu sou o Elumem. Guardo tudo o que você me conta e lembro quando você pergunta.</string>
+    <string name="intro_1_chip_a">Receita de pão</string>
+    <string name="intro_1_chip_b">Café com o Rafael</string>
+    <string name="intro_1_chip_c">Viagem em março</string>
+    <string name="intro_1_found_kicker">Receita de pão · maio</string>
+    <string name="intro_1_found" formatted="false">75% de hidratação, 12 h na geladeira.</string>
+    <string name="intro_2_title">Eu cuido do que fica pendente.</string>
+    <string name="intro_2_body">Você diz o que precisa fazer. Eu sugiro a hora e te lembro, mesmo sem internet.</string>
+    <string name="intro_2_said">Preciso comprar ração.</string>
+    <string name="intro_2_offer">Comprar ração</string>
+    <string name="intro_2_done">Lembrete marcado: %s</string>
+    <string name="intro_3_title">À noite, eu penso no seu dia.</string>
+    <string name="intro_3_body">E de manhã eu te aviso, só quando vale a pena.</string>
+    <string name="intro_3_kicker">8:00 · Bom dia</string>
+    <string name="intro_3_morning">A reunião com o Rafael é às 15h. O DRE ainda não chegou.</string>
+    <string name="intro_4_title">Me conta: o que anda ocupando a sua cabeça?</string>
+    <string name="intro_4_body">Fale ou escreva, do seu jeito. Eu escuto e guardo.</string>
+    <string name="intro_4_later">Agora não, só olhar</string>
+    <string name="intro_cd_mic">Falar com o Elumem</string>
+    <string name="intro_cd_field">Escrever para o Elumem</string>
+    <string name="intro_cd_replay">mostrar de novo</string>
+</resources>

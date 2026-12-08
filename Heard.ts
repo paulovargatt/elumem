@@ -50,6 +50,9 @@ const DAY = 864e5;
 // is shown (the newest, when there is more)
 const LIMITS = { msgs: 300, text: 400, name: 60, age: 3 * DAY, post: 100, shown: 16000 };
 
+// how often what aged out is swept away (start)
+const SWEEP = 15 * 60e3;
+
 const HEAD = "Overheard on the user's WhatsApp since your last night (their phone read these off its notifications because they turned that on; they told you none of it). It is what others wrote to them: their own answers are mostly missing, and a voice message or a photo is only its label. You see it tonight only: after this night it is forgotten.";
 
 // Heard
@@ -182,8 +185,37 @@ export namespace Heard {
     return HEAD + left + "\n\n" + lines.join("\n");
   }
 
+  // what aged out goes, for every user this process holds (`mine`), every
+  // `tick`, whether or not a night comes (a blocked user, nights off, a
+  // phone that stopped telling: signed out, lost): nothing is kept past
+  // LIMITS.age and a tick, as the app and the privacy page promise. A
+  // file that can't be written now is tried again at the next tick. The
+  // stop
+  export function start(mine: (user: string) => boolean, tick = SWEEP): () => void {
+    const run = () => {
+      const now = Date.now();
+      let users: string[] = [];
+      try {
+        users = fs.readdirSync(config.DIR + "/users");
+      } catch {}
+      for (const user of users) {
+        if (!mine(user) || !fs.existsSync(Heard.dir(user) + "/heard.json")) {
+          continue;
+        }
+        try {
+          Heard.forget(Heard.dir(user), 0, now);
+        } catch (err: any) {
+          console.error("heard: user " + user + ": " + (err?.message ?? err));
+        }
+      }
+    };
+    run();
+    const timer = setInterval(run, tick);
+    return () => clearInterval(timer);
+  }
+
   // a night read the messages up to number `top`: they are dropped, with
-  // what aged out meanwhile
+  // what aged out meanwhile (top 0: only what aged out: start's sweep)
   export function forget(dir: string, top: number, now = Date.now()): void {
     const heard = Heard.load(dir);
     const msgs = heard.msgs.filter((m) => m.n > top && m.at >= now - LIMITS.age);

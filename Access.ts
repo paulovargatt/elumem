@@ -28,6 +28,7 @@
 // first worker's start it is made admin and unblocked, and while it has
 // no session a fresh code is printed to the log.
 
+import * as fs from "node:fs";
 import type { User } from "./Cloud.ts";
 import type { Accounts, Ctx } from "./Elumem.ts";
 import { Cloud } from "./Cloud.ts";
@@ -159,7 +160,7 @@ end;
       if ("error" in out) {
         return Response.json({ error: out.error }, { status: out.status });
       }
-      const answer = { token: out.token, user: access_user(out.member) };
+      const answer = { token: out.token, user: access_user(out.member), fresh: Access.fresh(out.member.id), night: config.NIGHT };
       if (body?.web !== true) {
         return Response.json(answer);
       }
@@ -176,9 +177,20 @@ end;
       await ctx.usage.balance(user.id);
       const q = ctx.usage.quota(user.id);
       const me = m === null ? { id: user.id, login: user.name, name: user.name, admin: false } : access_user(m);
-      return Response.json({ ...app, user: me, quota: { blocked: q.blocked || m?.blocked === true, pct: q.pct } });
+      return Response.json({ ...app, user: me, quota: { blocked: q.blocked || m?.blocked === true, pct: q.pct }, fresh: Access.fresh(user.id), night: config.NIGHT });
     }
     return null;
+  }
+
+  // a user who never wrote: their chat holds at most one entry (the hello;
+  // Memory.ts's SLOT is 16 bytes an entry in main.index). The app tells
+  // them who Elumem is, once. Any doubt reads as not fresh (no intro)
+  export function fresh(user: string): boolean {
+    try {
+      return fs.statSync(config.DIR + "/users/" + user + "/main.index").size <= 16;
+    } catch (err: any) {
+      return err?.code === "ENOENT";
+    }
   }
 
   // a session's last_seen, written at most every SEEN (a session made by

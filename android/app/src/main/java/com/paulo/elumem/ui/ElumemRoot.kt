@@ -1,6 +1,7 @@
 package com.paulo.elumem.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
@@ -25,21 +26,25 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -65,9 +70,11 @@ import com.paulo.elumem.capture.RecStatus
 import com.paulo.elumem.capture.Recorder
 import com.paulo.elumem.chat.Chat
 import com.paulo.elumem.chat.ChatItem
+import com.paulo.elumem.data.Account
 import com.paulo.elumem.data.Api
 import com.paulo.elumem.data.AppInfo
 import com.paulo.elumem.data.AppState
+import com.paulo.elumem.data.Intro
 import com.paulo.elumem.data.Outbox
 import com.paulo.elumem.data.Page
 import com.paulo.elumem.data.PageDoc
@@ -77,6 +84,11 @@ import com.paulo.elumem.data.VoiceProgress
 import com.paulo.elumem.push.Reminders
 import com.paulo.elumem.ui.screens.ConversationActions
 import com.paulo.elumem.ui.screens.ConversationScreen
+import com.paulo.elumem.ui.screens.Greet
+import com.paulo.elumem.ui.screens.IntroOverlay
+import com.paulo.elumem.ui.screens.greeting
+import com.paulo.elumem.ui.screens.helloOf
+import com.paulo.elumem.ui.screens.wordEnds
 import com.paulo.elumem.ui.screens.LocalImageModel
 import com.paulo.elumem.ui.screens.MemoryActions
 import com.paulo.elumem.ui.screens.MemoryScreen
@@ -106,8 +118,12 @@ import com.paulo.elumem.ui.theme.Motion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
 @Serializable object ChatRoute
@@ -120,10 +136,16 @@ import kotlinx.serialization.Serializable
 @Serializable data class PageRoute(val name: String, val title: String)
 
 /** The whole app: Entrar while signed out, then the conversation and its two companions. */
+// the story's flag is also read straight (below, beside the collected one): the account and the flag are set
+// together, and the first signed-in frame must not show the chat before the story while the flag's collector catches up
+@SuppressLint("StateFlowValueCalledInComposition")
 @Composable
 fun ElumemRoot(openChat: Flow<Unit> = emptyFlow()) {
     val ctx = LocalContext.current
     val account by Session.account(ctx).collectAsStateWithLifecycle()
+    // the account whose welcome story is still to be told (read straight from the flow too: it is set with the
+    // session, and the first signed-in frame must already know)
+    val intro by Session.intro(ctx).collectAsStateWithLifecycle()
     val server by produceState<String?>(null, account) { value = Session.server(ctx) }
     setSingletonImageLoaderFactory { c ->
         ImageLoader.Builder(c).components { add(OkHttpNetworkFetcherFactory(callFactory = { Api.client(c) })) }.crossfade(true).build()
@@ -133,17 +155,23 @@ fun ElumemRoot(openChat: Flow<Unit> = emptyFlow()) {
         AnimatedContent(
             account != null,
             transitionSpec = {
+                // into the story: a plain crossfade, so Entrar's stage and the story's read as one stage
+                val story = targetState && introFor(Session.account(ctx).value, Session.intro(ctx).value) != null
                 if (reduced) fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                else if (story) fadeIn(tween(420, easing = Motion.EmphasizedDecelerate)) togetherWith fadeOut(tween(240, easing = Motion.EmphasizedAccelerate))
                 else (fadeIn(tween(420, easing = Motion.EmphasizedDecelerate)) + scaleIn(tween(520, easing = Motion.Emphasized), initialScale = 1.04f)) togetherWith
                     (fadeOut(tween(240, easing = Motion.EmphasizedAccelerate)) + scaleOut(tween(240, easing = Motion.EmphasizedAccelerate), targetScale = .97f))
             },
             modifier = Modifier.fillMaxSize().background(Lumen.Ground),
             label = "session",
         ) { signed ->
-            if (signed) SignedIn(openChat) else SignInScreen()
+            if (signed) SignedIn(openChat, introFor(account, intro ?: Session.intro(ctx).value)) else SignInScreen()
         }
     }
 }
+
+/** The account to tell the welcome story to: the signed-in one, when the pending story is its own. */
+internal fun introFor(account: Account?, intro: String?): Account? = account?.takeIf { intro != null && it.id == intro }
 
 /**
  * The moves between screens, one vocabulary. Memória pushes in from the right (a fifth of the width, fading in)
@@ -170,13 +198,45 @@ private object NavMotion {
     fun fadeAway(): ExitTransition = fadeOut(tween(FADE_OUT, easing = Motion.EmphasizedAccelerate))
 }
 
+/**
+ * The signed-in app: the conversation and its companions, and over them, while [introFor] is set, the welcome story
+ * (outside the shared-transition scope; the chat under it is composed, loads, and is hidden from TalkBack). The story
+ * stays until its hand-off has played, even after its flag is cleared as the hand-off starts.
+ */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun SignedIn(openChat: Flow<Unit>) {
+private fun SignedIn(openChat: Flow<Unit>, introFor: Account?) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var leaving by remember { mutableStateOf<Account?>(null) }
+    val story = introFor ?: leaving
+    val anchors = remember { IntroAnchors() }
+    val night = remember { ctx.prefs().getBoolean("night", true) }
+    CompositionLocalProvider(LocalIntroAnchors provides (if (story != null) anchors else null)) {
+        Box(Modifier.fillMaxSize()) {
+            SignedInNav(openChat, if (story != null) Modifier.clearAndSetSemantics {} else Modifier)
+            if (story != null) key(story.id) {
+                IntroOverlay(
+                    story, night, anchors,
+                    onDone = { kind ->
+                        leaving = story
+                        AppState.intro.value = kind
+                        scope.launch { Session.introDone(ctx) }
+                    },
+                    onGone = { leaving = null },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun SignedInNav(openChat: Flow<Unit>, modifier: Modifier) {
     val nav = rememberNavController()
     val reduced = Elumem.reducedMotion
     LaunchedEffect(nav) { openChat.collect { nav.popBackStack(ChatRoute, inclusive = false) } }
-    SharedTransitionLayout {
+    SharedTransitionLayout(modifier) {
         CompositionLocalProvider(LocalSharedScope provides this) {
             NavHost(
                 nav, startDestination = ChatRoute, modifier = Modifier.fillMaxSize().background(Lumen.Ground),
@@ -290,6 +350,7 @@ private fun ConversationRoute(nav: NavHostController) {
     var settings by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     var notifOn by remember { mutableStateOf(notificationsGranted(ctx)) }
+    var exact by remember { mutableStateOf(com.paulo.elumem.push.Reminders.exact(ctx)) }
     var asked by remember { mutableStateOf(ctx.prefs().getBoolean("notif_asked", false)) }
     val micDenied = stringResource(R.string.mic_denied)
     val server by produceState("") { value = Session.server(ctx) }
@@ -301,6 +362,28 @@ private fun ConversationRoute(nav: NavHostController) {
     val heard by Heard.on(ctx).collectAsStateWithLifecycle()
     var heardAsk by remember { mutableStateOf(false) }
     var heardWanted by rememberSaveable { mutableStateOf(false) }
+    val reduced = Elumem.reducedMotion
+    // the welcome story is up over this chat: its hello waits, about to be said (Hold), until the story hands over;
+    // then it is said a word at a time (Reveal) and stands as it is (Done). Straight to Done with animations off.
+    // A reveal is only this composition's: one restored (the route left mid-reveal, a rotation) shows it whole.
+    var phase by rememberSaveable(stateSaver = GreetingSaver) {
+        mutableStateOf(if (!reduced && account != null && Session.intro(ctx).value == account?.id) Greeting.Hold else Greeting.Done)
+    }
+    var said by remember { mutableStateOf("") }
+    var greet by remember { mutableStateOf(Greet.None) }
+    val staged = if (phase == Greeting.Done) null else greeting(ui.items, said)
+    // they already wrote (elsewhere): nothing to stage
+    LaunchedEffect(phase, staged == null) { if (phase != Greeting.Done && staged == null) phase = Greeting.Done }
+    // a story that ended without handing over (the app closed meanwhile) never leaves the hello unsaid
+    val pending by Session.intro(ctx).collectAsStateWithLifecycle()
+    // a hold restored after the hand-off was taken (the route came back, a rotation) has nothing left to wait for
+    val sawStory = remember { Session.intro(ctx).value != null }
+    LaunchedEffect(pending == null) {
+        if (pending == null && phase == Greeting.Hold) {
+            if (sawStory || AppState.intro.value != null) delay(GREET_STRANDED_MS)
+            if (phase == Greeting.Hold) phase = Greeting.Done
+        }
+    }
 
     // a turn ended (or the chat just opened): it may have made, moved or cancelled a reminder, or asked this
     // phone to do something
@@ -324,6 +407,7 @@ private fun ConversationRoute(nav: NavHostController) {
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             notifOn = notificationsGranted(ctx)
+            exact = com.paulo.elumem.push.Reminders.exact(ctx)
             if (heardWanted) {
                 heardWanted = false
                 if (Heard.allowed(ctx)) Heard.set(ctx, true) else toast = sensesDenied
@@ -369,6 +453,38 @@ private fun ConversationRoute(nav: NavHostController) {
         val activity = ctx as? Activity
         if (activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)) openAppSettings(ctx)
     }
+    // the story handed over: the mark lands, the hello is said, then what the person chose
+    LaunchedEffect(Unit) {
+        AppState.intro.filterNotNull().collect { kind ->
+            AppState.intro.value = null
+            // the person already read the question: the recording starts as the mark lands, the hello waits for them
+            if (kind == Intro.Record) launch { delay(RECORD_AFTER_MS); record() }
+            delay(LANDING_MS)
+            if (phase != Greeting.Done) {
+                val hello = withTimeoutOrNull(HELLO_WAIT_MS) { repo.ui.map { helloOf(it.items) }.first { it != null } }
+                if (hello == null || phase == Greeting.Done) {
+                    phase = Greeting.Done
+                } else {
+                    phase = Greeting.Reveal
+                    for (end in wordEnds(hello)) {
+                        said = hello.substring(0, end)
+                        delay(WORD_MS)
+                    }
+                    // the reply logged replaces the live row in place, and the chat's own tick says it is all there
+                    phase = Greeting.Done
+                }
+            }
+            greet = when (kind) {
+                Intro.Land -> Greet(beckon = true, focus = false)
+                Intro.Type -> Greet(beckon = false, focus = true)
+                Intro.Record -> Greet.None
+            }
+            if (kind == Intro.Land) {
+                delay(BECKON_SPAN_MS)
+                greet = Greet.None
+            }
+        }
+    }
 
     val actions = remember(repo) {
         object : ConversationActions {
@@ -395,9 +511,10 @@ private fun ConversationRoute(nav: NavHostController) {
         }
     }
     ConversationScreen(
-        ui, actions, app = app, rec = rec, toast = toast, offers = offers,
+        if (staged != null) ui.copy(items = staged) else ui, actions, app = app, rec = rec, toast = toast, offers = offers,
         // the right moment: just after the first message, when a reply is now on its way
         askNotifications = sent && !asked && !notifOn && (app?.push != false),
+        greet = greet,
     )
     if (settings) SettingsSheet(
         account, app, notifOn, server,
@@ -422,18 +539,56 @@ private fun ConversationRoute(nav: NavHostController) {
                 Heard.allowed(ctx) -> { scope.launch { Heard.set(ctx, true) }; Unit }
                 else -> { heardAsk = true }
             }
+            override fun exactAlarms() {
+                // the system's own page for this one app ("Alarmes e lembretes"); the leave given, ReminderReceiver
+                // sets the alarms again, exact
+                // (a phone without that page: the app's own, where "Alarmes e lembretes" is too)
+                if (Build.VERSION.SDK_INT >= 31) runCatching {
+                    ctx.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + ctx.packageName)))
+                }.onFailure { runCatching { openAppSettings(ctx) } }
+            }
+            override fun privacy() {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(server.trimEnd('/') + "/privacidade"))) }
+            }
             override fun signOut() { settings = false; scope.launch { Session.signOut(ctx) } }
             override fun dismiss() { settings = false }
         },
         reminders = reminders?.reminders?.size,
+        exact = exact,
         senses = senses,
         heard = heard,
     )
     if (heardAsk) GlassDialog(
         stringResource(R.string.heard_ask_title), stringResource(R.string.heard_ask_body), stringResource(R.string.heard_ask_go),
         onConfirm = { heardAsk = false; heardWanted = true; openListenerSettings(ctx) }, onDismiss = { heardAsk = false },
+        dismiss = stringResource(R.string.heard_ask_no),
     )
 }
+
+/** The hello under the welcome story: waiting to be said, being said, said. */
+internal enum class Greeting { Hold, Reveal, Done }
+
+/**
+ * Keeps a [Greeting] across a recreation, a reveal as said: the word reveal runs in the composition that started it,
+ * and a new one (the route came back, the activity was recreated) has nothing to bring it to its end.
+ */
+internal val GreetingSaver = Saver<Greeting, String>(
+    save = { (if (it == Greeting.Reveal) Greeting.Done else it).name },
+    restore = { Greeting.valueOf(it) },
+)
+
+/** The mark's landing in the top bar, before the hello is said. */
+private const val LANDING_MS = 520L
+/** How long the hand-off waits for the hello to have arrived; past it, the hello shows as it comes. */
+private const val HELLO_WAIT_MS = 4_000L
+/** One word of the hello every so often (about 45 words: 1.3 s). */
+private const val WORD_MS = 28L
+/** Chose to talk: the recording starts this long after the hand-off began (the mark has landed). */
+private const val RECORD_AFTER_MS = 600L
+/** The microphone beckons once (two rings, starting 900 ms in), then the request is dropped. */
+private const val BECKON_SPAN_MS = 3_000L
+/** A hello still held this long after the story's flag went away was stranded (the story never handed over). */
+private const val GREET_STRANDED_MS = 6_000L
 
 /** Lembretes: the list the phone keeps, fetched again as the screen opens. */
 @Composable

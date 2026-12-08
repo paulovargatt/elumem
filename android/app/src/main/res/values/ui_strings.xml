@@ -132,6 +132,9 @@
     <string name="settings_notifications_on">Ativadas: você recebe as respostas</string>
     <string name="settings_notifications_off">Desativadas: toque para ativar</string>
     <string name="settings_server">Servidor</string>
+    <string name="settings_privacy">Política de privacidade</string>
+    <string name="settings_exact">Lembretes no minuto certo</string>
+    <string name="settings_exact_hint">Sem internet podem atrasar. Toque e permita</string>
     <string name="settings_signout">Sair</string>
     <string name="settings_signout_title">Sair do Elumem?</string>
     <string name="settings_signout_body">Mensagens que ainda estão na fila deste aparelho serão descartadas.</string>

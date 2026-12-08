@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<!-- A política de privacidade do Elumem (/privacidade): a página pública que o Play Console e o app apontam.
+     Sem scripts. Mude junto quando o app passar a ler ou enviar algo novo, e confira cada frase no código:
+     ela promete. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elumem · Política de privacidade</title>
+<link rel="stylesheet" href="/legal.css">
+</head>
+<body>
+<main>
+<h1>Política de privacidade do Elumem</h1>
+<p class="v">Em vigor desde 8 de dezembro de 2026</p>
+
+<p>O Elumem é um assistente de memória pessoal, de uso privado: só entra quem recebe um código de acesso do administrador. Esta página diz o que o app e o servidor guardam, para que, com quem isso é tratado e como pedir que tudo seja apagado.</p>
+
+<h2>O que é guardado</h2>
+<ul>
+<li><b>A sua conta:</b> o login e o nome que o administrador deu a ela, uma nota dele que só ele vê, o fuso horário do celular, o custo de uso de cada pedido e as sessões abertas (o modelo do aparelho e o último acesso).</li>
+<li><b>A conversa:</b> o que você escreve, as fotos que envia e as respostas do Elumem. A conversa não termina: ela é a sua memória, e fica guardada até a conta ser apagada. Dela o Elumem tira um perfil seu, notas próprias, uma lista de pendências, lembretes, sugestões de horário, a mensagem da manhã e páginas que ele escreve para você.</li>
+<li><b>A voz:</b> a gravação é enviada a um serviço de transcrição e não fica guardada; na conversa fica o texto.</li>
+<li><b>Só se você ligar em Ajustes, cada um à parte:</b>
+  <ul>
+  <li><b>Onde estou:</b> a cidade, o estado e o país onde você está, a partir da localização aproximada do celular. As coordenadas não vão para o servidor do Elumem: o próprio Android as converte em nome de cidade, pelo serviço de localização do aparelho (num celular com Google, um serviço do Google).</li>
+  <li><b>Minha agenda:</b> título, horário e local dos compromissos dos próximos dias.</li>
+  <li><b>Conversas do WhatsApp:</b> as mensagens que chegam, lidas das notificações do Android: o nome da conversa ou do grupo e de quem escreveu, como a notificação mostra (para quem não está nos seus contatos, o WhatsApp mostra o número de telefone, e é ele que vai), o texto e a hora. Um áudio vem só como rótulo; uma foto ou um arquivo, como rótulo e legenda. O app não se conecta ao WhatsApp nem à sua conta, e o identificador interno da conversa fica no celular.
+    <br>As mensagens ficam no servidor no máximo 3 dias e não entram na cópia de segurança. O Elumem as lê de madrugada e depois as apaga. O que ele anota a partir delas, com as palavras dele (fatos no seu perfil, datas marcantes, pendências, sugestões, a mensagem da manhã), fica na sua memória como o resto da conversa.</li>
+  </ul>
+</li>
+<li><b>O que o administrador conta ao Elumem sobre você:</b> uma nota escrita no painel e, se ele ligar, dados da sua conta em outro sistema dele, buscados quando o Elumem precisa (na conversa ou de madrugada); a última leitura fica guardada.</li>
+<li><b>Para avisos:</b> o identificador de notificações do celular.</li>
+</ul>
+<p>Quando você pede, o Elumem cria compromissos na agenda do celular e alarmes no app de relógio. Isso acontece no próprio aparelho, com a permissão do Android.</p>
+
+<h2>Para que</h2>
+<p>Só para o Elumem lembrar o que você conta, responder, anotar pendências, sugerir horários, avisar na hora certa e, de madrugada, reler o dia para te conhecer melhor. Não há anúncios, nada é vendido e nada é usado para outra finalidade.</p>
+
+<h2>Com quem é tratado</h2>
+<ul>
+<li><b>Inteligência artificial:</b> as mensagens são processadas pelo modelo Claude, da Anthropic, chamado diretamente ou pelo OpenRouter, que repassa o pedido à Anthropic. A voz é transcrita por um modelo da OpenAI, diretamente ou pelo OpenRouter.</li>
+<li><b>Busca na web:</b> quando precisa, o Elumem faz buscas na internet pelo serviço de busca da Anthropic (ou do OpenRouter). A busca leva as palavras que ele escolhe, não a conversa.</li>
+<li><b>Notificações:</b> Firebase Cloud Messaging, do Google, que entrega ao celular cada aviso com o começo da mensagem (respostas do Elumem, lembretes, a mensagem da manhã e sugestões).</li>
+<li><b>Hospedagem:</b> um servidor da ServerSpace em São Paulo, acessado pela rede da Cloudflare. A cópia de segurança diária é cifrada antes de sair do servidor e fica no armazenamento R2 da Cloudflare.</li>
+</ul>
+<p>Esses serviços recebem só o que precisam para fazer a sua parte. O administrador, que mantém o servidor, tem acesso técnico a ele.</p>
+
+<h2>Segurança</h2>
+<p>Tudo viaja cifrado (HTTPS) até a Cloudflare, e dela até o servidor por um túnel cifrado. O acesso é por código de uso único, e as sessões podem ser encerradas pelo administrador. A cópia de segurança é cifrada com uma senha guardada só no servidor e com o administrador.</p>
+
+<h2>Como apagar</h2>
+<p>Desligar uma chave em Ajustes faz o servidor apagar na hora o que veio por ela (a cidade, a agenda ou as mensagens do WhatsApp que ainda esperavam). Sair da conta com o celular conectado faz o mesmo com as três e apaga do celular as suas escolhas; sem internet, as mensagens do WhatsApp somem sozinhas em até 3 dias. O que o Elumem já anotou a partir disso continua na memória até a conta ser apagada.</p>
+<p>Para apagar a conta e toda a memória dela, peça ao administrador que te deu o código, pelo mesmo canal, ou escreva para o e-mail de contato que aparece na página do Elumem na Google Play. A conta, a memória e os arquivos dela são apagados do servidor; fica só o registro do custo de uso e do que o administrador fez, com o login, sem conteúdo. As cópias do banco feitas antes de uma atualização somem em 30 dias, e as cópias de segurança antigas conforme vencem, em até 6 meses.</p>
+
+<h2>Mudanças</h2>
+<p>Quando o Elumem passar a ler ou enviar algo novo, esta página muda antes, e a data no topo também.</p>
+</main>
+</body>
+</html>

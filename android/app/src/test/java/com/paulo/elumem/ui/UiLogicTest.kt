@@ -47,5 +47,7 @@ class UiLogicTest {
         val thinkingAloud = idle.copy(busy = true, items = listOf(ChatItem.Streaming(0, "Lembrando", "mind")))
         assertEquals(MarkState.Thinking, markState(thinkingAloud, recording = false))
         assertEquals(MarkState.Listening, markState(streaming, recording = true))
+        // the stream ended, and its last part is still being revealed on screen
+        assertEquals(MarkState.Responding, markState(idle, recording = false, answering = true))
     }
 }
