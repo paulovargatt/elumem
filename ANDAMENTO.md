@@ -2,9 +2,21 @@
 
 Este arquivo é a passagem de bastão de uma sessão longa. O `CLAUDE.md` continua sendo a referência do projeto; aqui fica só o que foi feito nesta leva, o que não foi verificado e o que falta. Responda ao Paulo em português do Brasil.
 
-## Atualização em 2026-12-08: páginas com JavaScript, streaming em ritmo de leitura, onboarding (sem commit)
+## Publicado em 2026-12-08
 
-Pedido do Paulo antes de preparar o AAB para a Play Store (teste interno). **Nada disto foi commitado nem publicado.** Ao publicar: o servidor antes do APK, como sempre.
+Tudo desta atualização (as duas seções abaixo) está no commit `1d64d9e` e em produção:
+
+- **Servidor:** o binário desse commit roda na VM desde as 05:40 de Brasília (sha `42e1de29…`), sem reinícios nem erros no log. `/privacidade` responde 200 pelo endereço público. O anterior (`521bb4d`) ficou como `*.prev`, e há uma cópia do banco de antes em `/var/lib/elumem/backup/cloud-antes-2026-12-08.db`.
+- **Backup:** o timer rodou sozinho pela primeira vez às 05:31 de 2026-12-08 (`ok`). O `backup.sh` novo foi instalado, e o `restic rewrite` tirou as 2 cópias `cloud-antes-*` do snapshot de 2026-12-07; `restic find` não acha mais nenhuma, nem `heard.json`.
+- **Play:** o Paulo enviou o AAB 0.6.0 (versionCode 7) ao teste interno, que aparece como "Disponível para testadores internos" (nome temporário "com.paulo.elumem (unreviewed)" até a ficha ser revisada).
+- **Falta:**
+  - pôr testadores (aba "Testadores") e abrir o link de participação no celular;
+  - colar a URL real do Croc no painel;
+  - ver no celular a linha "Lembretes no minuto certo", o onboarding, o streaming e uma página com JavaScript.
+
+## Atualização em 2026-12-08: páginas com JavaScript, streaming em ritmo de leitura, onboarding
+
+Pedido do Paulo antes de preparar o AAB para a Play Store (teste interno). Publicado no mesmo dia (seção acima).
 
 - **Páginas com JavaScript.**
   - Causa: o Rocket Loader do Cloudflare, ligado na zona `automamkt.com` (compartilhada com a Trama, então não foi mexido), reescreve os `<script>` de todo HTML.
@@ -31,7 +43,7 @@ Pedido do Paulo antes de preparar o AAB para a Play Store (teste interno). **Nad
   - o onboarding inteiro: a fluidez das animações no moto g56, a marca pousando na barra, o microfone pedindo permissão ao escolher "falar";
   - o build minificado com a rota JSON das páginas.
 
-### Mesmo dia, depois: dados do sistema do admin, e o app pronto para a Play Store (sem commit)
+### Mesmo dia, depois: dados do sistema do admin, e o app pronto para a Play Store
 
 - **Dados ao vivo do sistema do admin (`Source.ts`).**
   - Pedido do Paulo: enriquecer um usuário com uma URL de dados do sistema dele. O exemplo era a Rede Croc, uma URL com `?secret=` que devolve uns 32 KB de JSON: vendas por período, 18 lojas, territórios.
