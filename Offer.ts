@@ -370,7 +370,7 @@ end;
     if (o.src === "night") {
       return said + "They see it at " + Clock.now(o.show, o.tz) + ", on their phone, with a button for each time and one to say no.";
     }
-    return said + "They see it now under your reply, with a button for each time and one to say no: a tap does it, and you are told at the start of a later message. Say in a line of your reply what you offer, and don't schedule it yourself unless they answer in words.";
+    return said + "They see it now under your reply, with a button for each time and one to say no: a tap does it, and you are told at the start of a later message. If your reply does not say yet what you offer, say it in a line; if it does, write nothing more. Don't schedule it yourself unless they answer in words.";
   }
 
   // The clock
@@ -556,7 +556,7 @@ function offer_outcome(o: Offer, now: number, tz: string): string {
       return "they said no. Don't offer it again.";
     }
     case "lapsed": {
-      return "closed: they wrote without tapping. If their message answers it, do it yourself (remind, event or alarm).";
+      return "closed: they wrote without tapping, which is no refusal (never say they said no). If their message answers it, do it yourself (remind, event or alarm); if not, it was left unscheduled.";
     }
     default: {
       return "closed: they never answered.";

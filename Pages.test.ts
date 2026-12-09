@@ -271,7 +271,7 @@ test("Pages.set: what would keep a page from working is told back, and the page 
     "<img src=\"data:image/png;base64,AA\"><script>\nconst s = localStorage.getItem('n') ?? '0';\nclass A { #x = 1; get x() { return this.#x } }\n" +
     "function upd() { document.getElementById('a').value = `${new A().x}`; }\n<!-- an old comment\n</script></body>";
   expect(Pages.problems(clean)).toEqual([]);
-  expect(Pages.set(dir, "limpa", "Limpa", clean).text).toEndWith("say in a line what it is.");
+  expect(Pages.set(dir, "limpa", "Limpa", clean).text).toEndWith("if your reply does not say yet what it is, say it in a line.");
   expect(Pages.problems(DOC)).toEqual([]);
 
   // what a comment holds loads nothing; a "<!--" inside a script is code, and the scripts after it are read

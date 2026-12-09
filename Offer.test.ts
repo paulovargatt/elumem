@@ -185,7 +185,7 @@ test("what a turn is told: what waits, each outcome once, what was turned down",
   expect(Offer.get(cloud, u, o1.id)).toMatchObject({ state: "lapsed", at: NOW + 5 * MIN });
   expect(Offer.list(cloud, u, NOW + 5 * MIN)).toEqual([]);
   expect(Offer.take(cloud, u, o1.id, 0, NOW + 5 * MIN)).toBe("Essa sugestão não vale mais.");
-  expect(Offer.show(cloud, u, NOW + 6 * MIN, TZ)).toBe(HEAD + line(o1, "closed: they wrote without tapping. If their message answers it, do it yourself (remind, event or alarm)."));
+  expect(Offer.show(cloud, u, NOW + 6 * MIN, TZ)).toBe(HEAD + line(o1, "closed: they wrote without tapping, which is no refusal (never say they said no). If their message answers it, do it yourself (remind, event or alarm); if not, it was left unscheduled."));
   // told once
   Offer.heard(cloud, u, NOW + 6 * MIN);
   expect(Offer.show(cloud, u, NOW + 6 * MIN, TZ)).toBe("");
@@ -406,7 +406,7 @@ test("Server: the user writing closes what they didn't tap, and the turn is told
   expect(out.before).toEqual(["Comprar ração"]);
   expect(out.asks.length).toBe(1);
   expect(out.asks[0]).toContain(HEAD + "- #1 reminder \"Comprar ração\" at ");
-  expect(out.asks[0]).toContain(out.days[0] + " 09:00: closed: they wrote without tapping. If their message answers it, do it yourself (remind, event or alarm).\n- #2 reminder \"Pagar o IPVA\" at ");
+  expect(out.asks[0]).toContain(out.days[0] + " 09:00: closed: they wrote without tapping, which is no refusal (never say they said no). If their message answers it, do it yourself (remind, event or alarm); if not, it was left unscheduled.\n- #2 reminder \"Pagar o IPVA\" at ");
   expect(out.asks[0]).toContain(out.days[1] + " 10:00: it is scheduled (reminder #1).\n\nYour own notes ");
   expect(out.asks[0]).toEndWith("Turn: the user's new message:\n\npode ser, mas no domingo");
   // closed, and neither told again

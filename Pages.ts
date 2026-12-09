@@ -243,7 +243,7 @@ export namespace Pages {
     fs.renameSync(file + ".new", file);
     Disk.wrote(file);
     save(dir, { ...all, [id]: { title: head, at: now, size } });
-    const said = (again ? "Rewrote" : "Saved") + " page " + id + " (\"" + head + "\", " + size + " bytes). The app shows it as a card under this call: say in a line what it is.";
+    const said = (again ? "Rewrote" : "Saved") + " page " + id + " (\"" + head + "\", " + size + " bytes). The app shows it as a card under this call: if your reply does not say yet what it is, say it in a line.";
     const wrong = Pages.problems(body);
     if (wrong.length === 0) {
       return { text: said, fail: false };
