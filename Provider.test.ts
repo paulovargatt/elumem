@@ -6,6 +6,7 @@
 // beta or version header, no eager_input_streaming, the web tool mapped,
 // pinned to Anthropic, the rest of the body as is). One stream reads to
 // the same step and usage on both wires, OpenRouter's with its cost. A
+// reply that starts writing out its prompt stops there, as done. A
 // call keeps its transport through a tool step while the admin switches,
 // the next call takes the new one and the new key. 402/403 are down at
 // once, 429 asks again. Voice goes to the transcriber set; the admin's
@@ -34,7 +35,7 @@ config.KEYS.anthropic = "ant-env-key";
 
 const { Settings } = await import("./Settings.ts");
 const { Provider, SLUGS } = await import("./Provider.ts");
-const { Anthropic } = await import("./Anthropic.ts");
+const { Anthropic, STOPS } = await import("./Anthropic.ts");
 const { Agent } = await import("./Agent.ts");
 const { AskAI } = await import("./AskAI.ts");
 
@@ -222,6 +223,45 @@ test("one stream reads alike on both wires; OpenRouter's adds via and cost", asy
   expect(direct.use).toEqual({ input: 10, write: 100, read: 50, output: 20, searches: 1, seconds: 0, speed: "fast" });
   expect({ via, cost }).toEqual({ via: "openrouter", cost: 0.0042 });
 });
+
+// a reply cut where it began writing out its prompt
+function cut(blocks: any[]): Response {
+  const evs: any[] = [{ type: "message_start", message: { usage: { input_tokens: 5 } } }];
+  blocks.forEach((b, index) => {
+    evs.push({ type: "content_block_start", index, content_block: b.type === "text" ? { type: "text", text: "" } : { ...b, input: {} } });
+    evs.push({ type: "content_block_delta", index, delta: b.type === "text" ? { type: "text_delta", text: b.text } : { type: "input_json_delta", partial_json: '{"x":' } });
+    evs.push({ type: "content_block_stop", index });
+  });
+  evs.push({ type: "message_delta", delta: { stop_reason: "stop_sequence", stop_sequence: "<chat>" }, usage: { output_tokens: 3 } }, { type: "message_stop" });
+  return sse(evs);
+}
+
+test("a reply that starts writing out its prompt is cut there and ends as done, on both wires", () => faked(async () => {
+  for (const m of ["anthropic", "openrouter"] as const) {
+    mode(m, { "key.openrouter": OR_KEY });
+    sent.length = 0;
+    replies.push(tool_call, () => cut([{ type: "text", text: "Combinado.\n\n" }]));
+    const { end } = await call({ server: TOOLS });
+    expect(end).toMatchObject({ ok: true, text: "Combinado." });
+    expect(sent).toHaveLength(2);
+    expect(sent.map((r) => r.body.stop_sequences)).toEqual([STOPS, STOPS]);
+  }
+  expect(STOPS).toEqual(["<chat>", "</chat>", "Turn: the user's new message"]);
+
+  // nothing before the cut, or a tool call it was in: no reply, no call
+  const step = async (res: Response) => {
+    const st = Anthropic.wire.start(ASK as any);
+    for await (const ev of Agent.events(res.body!)) {
+      Anthropic.wire.read(st, ev, () => {});
+    }
+    return Anthropic.wire.step(st, ASK as any);
+  };
+  expect(await step(cut([{ type: "text", text: "" }]))).toMatchObject({ stop: "done", uses: [], entries: [] });
+  const torn = await step(cut([{ type: "text", text: "Vou anotar." }, { type: "tool_use", id: "t9", name: "todo" }]));
+  expect(torn).toMatchObject({ stop: "done", uses: [], entries: [{ kind: "unii", text: "Vou anotar." }] });
+  expect(torn.out.map((b: any) => b.type)).toEqual(["text"]);
+  mode("anthropic");
+}));
 
 test("a switch applies to the next call; a running one keeps its transport", () => faked(async () => {
   mode("anthropic");

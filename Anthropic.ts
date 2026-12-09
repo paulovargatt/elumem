@@ -9,7 +9,11 @@
 // view written anew writes only itself. A stream builds blocks from
 // pieces; tool_use and end_turn end a step, pause_turn asks again, an
 // error event is busy. It pings while the model thinks, so 5 silent
-// minutes mean it is dead.
+// minutes mean it is dead. A reply that starts writing out its own
+// prompt (the chat's view, a turn's head) is cut there by a stop
+// sequence and ends as done, its text before the cut kept, any tool
+// call it was in dropped: seen from Haiku after a tool step (Elumem,
+// 2026-12-08: 25 KB of its context sent as a reply).
 
 import type { Ask, Img } from "./AskAI.ts";
 import { Agent, type Emit, type Entry, type Item, type Step, type Tool, type Use, type Wire } from "./Agent.ts";
@@ -36,6 +40,10 @@ const MARK  = { type: "ephemeral" };
 const WEB   = { type: "web_search_20260318", name: "web_search" };
 const FAST  = "fast-mode-2026-02-01";
 const COUNT = "https://api.anthropic.com/v1/messages/count_tokens";
+
+// where a prompt's own markers begin: never in a reply (Memory.view,
+// Server.ts's HEAD)
+export const STOPS = ["<chat>", "</chat>", "Turn: the user's new message"];
 
 // Anthropic
 // =========
@@ -73,6 +81,7 @@ export namespace Anthropic {
     return {
       model         : ask.model,
       max_tokens    : max,
+      stop_sequences: STOPS,
       stream        : true,
       system        : [{ type: "text", text: ask.system, cache_control: MARK }],
       thinking      : { type: "adaptive", display: "summarized" },
@@ -238,6 +247,10 @@ export namespace Anthropic {
       }
       case "pause_turn": {
         return { ...step, stop: "again" };
+      }
+      case "stop_sequence": {
+        const kept = out.filter((b) => b.type !== "tool_use");
+        return { ...step, out: kept, uses: [], entries: Anthropic.entries(kept), stop: "done" };
       }
     }
     const why = st.why?.explanation;
