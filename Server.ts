@@ -54,6 +54,8 @@ import { Senses } from "./Senses.ts";
 import { Source } from "./Source.ts";
 import { Hands } from "./Hands.ts";
 import { Heard } from "./Heard.ts";
+import { Hooks, type Event as Hooked } from "./Hooks.ts";
+import { Pulls } from "./Pulls.ts";
 import { Morning } from "./Morning.ts";
 import { Todo } from "./Todo.ts";
 import { IGNORED, Remind, type Firing, type Reminder } from "./Remind.ts";
@@ -204,6 +206,10 @@ const NIGHTS     = new Map<string, (ok: boolean) => void>();
 // within HEARD_IDLE: a phone left listening wakes nobody for good
 const HEARD      = new Map<string, number>();
 const HEARD_IDLE = 7 * 864e5;
+// what other systems told of a user (Hooks.ts) and their night at work
+// reads: its newest event's id, by user; a night runs for it alone as
+// for what was overheard, while the user wrote within HEARD_IDLE
+const HOOKED     = new Map<string, number>();
 // a goal's check (Chat.check): its own system prompt (Unii's, which says
 // a call is a turn or a compaction, made the model summarize the chat
 // instead of answering), asked after the chat (the view, its latest
@@ -253,6 +259,9 @@ const UNREADABLE = "Mensagem ou arquivo inválido.";
 // the most a body read whole (JSON, a form) holds: every route but an
 // act's (streamed to disk, Chat.post) and the admin's (Admin.ts, its own)
 const BODY       = 64 * 2 ** 10;
+// ...but an address other systems post to (Hooks.ts): an email's HTML,
+// a form with a file's label, a large document, read whole and cut
+const HOOK_BODY  = 2 ** 20;
 
 // routes upstream serves and Elumem doesn't: it signs in by an admin's
 // one-time code only (Access.ts), so no email or terminal sign-in, no
@@ -467,10 +476,12 @@ export namespace Chat {
   // call away (Source.ts), what their phone tells (Senses.ts), how
   // what was asked of the phone went (Hands.ts), how what it offered to
   // do stands (Offer.ts), their pending list (Todo.ts), a morning
-  // message that was not sent (Morning.ts) and Elumem's own notes
-  // (Profile.ts). night: for the night's reflection, which reads its last
-  // morning messages instead, and alone also what their phone overheard
-  // (Heard.ts), up to the message its night started with
+  // message that was not sent (Morning.ts), what other systems told of
+  // them lately (Hooks.ts) and Elumem's own notes (Profile.ts). night:
+  // for the night's reflection, which reads its last morning messages
+  // instead, and alone also what their phone overheard (Heard.ts), up to
+  // the message its night started with, and what other systems told since
+  // its last night, up to the event its night started with
   export function context(chat: Chat, night = false): { text: string; mark: boolean } {
     const user = chat.acct.user;
     const tz = Remind.zone(Chat.cloud, user);
@@ -478,7 +489,8 @@ export namespace Chat {
     const notes = Profile.notes(Profile.load(chat.mem.dir, "self"));
     const now = Date.now();
     const heard = night ? Heard.show(Heard.load(chat.mem.dir), now, tz, HEARD.get(user) ?? 0) : "";
-    const more = [Brief.show(Brief.load(chat.mem.dir)), Source.show(Source.load(chat.mem.dir)), Senses.show(Senses.load(chat.mem.dir), now, tz), Hands.show(Hands.load(chat.mem.dir), now, tz), Offer.show(Chat.cloud, user, now, tz), Todo.show(Todo.load(chat.mem.dir), now, tz), Morning.show(Chat.cloud, user, now, tz, night), heard].filter((text) => text !== "").map((text) => text + "\n\n").join("");
+    const hooked = Hooks.show(Chat.cloud, user, now, tz, night, HOOKED.get(user) ?? 0);
+    const more = [Brief.show(Brief.load(chat.mem.dir)), Source.show(Source.load(chat.mem.dir)), Senses.show(Senses.load(chat.mem.dir), now, tz), Hands.show(Hands.load(chat.mem.dir), now, tz), Offer.show(Chat.cloud, user, now, tz), Todo.show(Todo.load(chat.mem.dir), now, tz), Morning.show(Chat.cloud, user, now, tz, night), hooked, heard].filter((text) => text !== "").map((text) => text + "\n\n").join("");
     return { text: "Now: " + Clock.now(now, tz) + " (" + tz + ")\n\n" + profile + "\n\n" + more + notes + "\n\n", mark: false };
   }
 
@@ -572,12 +584,71 @@ export namespace Chat {
     });
   }
 
+  // events other systems sent of a user (Hooks.ts), taken by the clock
+  // in one batch, once their chat is here: judged by one small call with
+  // no tools (Hooks.PROMPT: the profile, what the admin tells of them,
+  // what was told lately, the events), then settled (Hooks.settle: told,
+  // kept for the night or skipped, within the brakes); what is told is
+  // said as the morning's is, a message of Elumem's in the chat and a
+  // push. A user who may spend nothing, a chat that won't open, a call
+  // that fails: all kept for the night, with no call
+  export async function hooked(user: string, events: Hooked[]): Promise<void> {
+    await Main.here(user);
+    const member = Access.member(Chat.cloud, user);
+    const chat = member === null ? null : Chat.open({ id: member.id, name: member.login });
+    if (chat === null || Chat.cloud.billing.refuse(user, 0) !== null) {
+      Hooks.settle(Chat.cloud, user, events, null);
+      if (chat !== null) {
+        Chat.free(chat);
+      }
+      return;
+    }
+    const tz = Remind.zone(Chat.cloud, user);
+    const dir = chat.mem.dir;
+    const known = [Profile.show(Profile.load(dir), Chat.name(user)), Brief.show(Brief.load(dir))].filter((text) => text !== "").join("\n\n");
+    const blocks = [{ text: known + "\n\n" + Hooks.ask(Chat.cloud, user, events, Date.now(), tz), mark: false }];
+    chat.posts += 1;
+    let end: End;
+    try {
+      const call = AskAI.ask({ ...Chat.share(chat), system: Hooks.PROMPT, blocks, bill: chat.mem.pay?.("chat", "hook") }, () => {});
+      end = await call.done;
+    } catch (err: any) {
+      end = AskAI.end(String(err?.message ?? err));
+    } finally {
+      chat.posts -= 1;
+    }
+    if (!end.ok) {
+      console.error("hooks: user " + user + ": " + end.text);
+    }
+    const said = Hooks.settle(Chat.cloud, user, events, end.ok ? Hooks.verdict(end.text, events) : null);
+    if (said === null) {
+      Chat.change(chat);
+      Chat.free(chat);
+      return;
+    }
+    Chat.hold(chat, () => {
+      // a chat that ended or moved while a post held this logs nothing
+      // here: the phones are told all the same
+      const here = Chat.chats.get(chat.acct.user) === chat;
+      chat.posts += 1;
+      if (here) {
+        Chat.push(chat, null, "unii", said);
+      }
+      Cloud.push(Chat.cloud, user, said);
+      Push.fcm(Chat.cloud, user, said);
+      chat.posts -= 1;
+      Chat.change(chat);
+    });
+  }
+
   // a user's night (Night.ts), once their chat is here: Elumem thinks
   // the day over (Tools.night), if the user wrote since the night before
-  // (or their phone overheard something for it, and they wrote of late)
-  // and may spend; done once that ends. What the phone overheard is read
-  // by that night and then dropped (Heard.forget), unless it ended badly:
-  // then the next night reads it. Left for the next look (unmarked)
+  // (or their phone overheard something for it, or another system told
+  // of them, and they wrote of late) and may spend; done once that ends.
+  // What the phone overheard is read by that night and then dropped
+  // (Heard.forget), and what other systems told is not shown to a night
+  // again (Hooks.forget), unless it ended badly: then the next night
+  // reads it. Left for the next look (unmarked)
   // while a turn or an import runs; nothing as this process gives its
   // chats away
   export async function night(user: string): Promise<void> {
@@ -592,7 +663,8 @@ export namespace Chat {
     const now = Date.now();
     const wrote = Chat.last_user(chat);
     const heard = Heard.top(Heard.load(chat.mem.dir), now);
-    const quiet = wrote <= last && (heard === 0 || now - wrote > HEARD_IDLE);
+    const hooked = Hooks.top(Chat.cloud, user);
+    const quiet = wrote <= last && ((heard === 0 && hooked === 0) || now - wrote > HEARD_IDLE);
     if (quiet || Chat.cloud.billing.refuse(user, 0) !== null) {
       Chat.free(chat);
       return;
@@ -602,6 +674,7 @@ export namespace Chat {
     const task = NIGHT_TASK.replace("{now}", () => Clock.now(now, tz) + " (" + tz + ")").replace("{last}", () => then);
     const ended = new Promise<boolean>((done) => NIGHTS.set(user, done));
     HEARD.set(user, heard);
+    HOOKED.set(user, hooked);
     chat.posts += 1;
     const why = await Tools.night(chat.tools, task).catch((err) => String(err?.message ?? err));
     chat.posts -= 1;
@@ -609,13 +682,18 @@ export namespace Chat {
     if (why !== null) {
       NIGHTS.delete(user);
       HEARD.delete(user);
+      HOOKED.delete(user);
       console.error("night: user " + user + ": " + why);
       return;
     }
     const ok = await ended;
     HEARD.delete(user);
+    HOOKED.delete(user);
     if (ok && heard > 0) {
       Heard.forget(chat.mem.dir, heard);
+    }
+    if (ok && hooked > 0) {
+      Hooks.forget(Chat.cloud, user, hooked);
     }
   }
 
@@ -1981,7 +2059,7 @@ export namespace Main {
     }
     if (req.method !== "GET" && req.method !== "HEAD" && p !== "/api/act" && !p.startsWith("/api/admin/")) {
       const len = req.headers.get("content-length");
-      if (len === null ? req.body !== null : !(Number(len) <= BODY)) {
+      if (len === null ? req.body !== null : !(Number(len) <= (p.startsWith("/api/hook/") ? HOOK_BODY : BODY))) {
         return new Response("too large", { status: 413 });
       }
     }
@@ -2112,6 +2190,8 @@ export namespace Main {
     Offer.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index);
     Morning.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.morning);
     Heard.start((user) => !Main.given && Main.shard(user) === Main.index);
+    Hooks.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.hooked);
+    Pulls.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index);
     if (config.NIGHT) {
       Night.start(Chat.cloud, (user) => !Main.given && Main.shard(user) === Main.index, Chat.night);
     }

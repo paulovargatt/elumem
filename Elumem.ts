@@ -16,7 +16,9 @@
 // in one immediate transaction so processes opening at once queue), then
 // attaches the runtime settings (Settings.ts).
 //
-// A request not Cloud's own passes Access (codes, /api/app; a signed-in
+// A request not Cloud's own passes Hooks first (other systems telling of
+// a user, Hooks.ts: an address of its own, no session), then Access
+// (codes, /api/app; a signed-in
 // one's session marked seen), then Push, then Remind (the app's
 // reminders), then Pages (the pages Elumem wrote, Pages.ts), then Senses
 // (what the phone tells, Senses.ts), then Hands (what the phone is asked
@@ -40,6 +42,7 @@ import { Senses } from "./Senses.ts";
 import { Hands } from "./Hands.ts";
 import { Offer } from "./Offer.ts";
 import { Heard } from "./Heard.ts";
+import { Hooks } from "./Hooks.ts";
 import { Morning } from "./Morning.ts";
 import { Todo } from "./Todo.ts";
 import { Remind } from "./Remind.ts";
@@ -90,7 +93,7 @@ export namespace Elumem {
     return {
       ...Billing.free(cloud),
       account : async (who) => Access.account(cloud, who),
-      http    : async (req, user) => (await Access.http(cloud, req, user, ctx)) ?? (await Push.http(cloud, req, user)) ?? (await Remind.http(cloud, req, user)) ?? (await Pages.http(req, user)) ?? (await Senses.http(req, user)) ?? (await Hands.http(req, user)) ?? (await Offer.http(cloud, req, user)) ?? (await Heard.http(req, user)) ?? (await Todo.http(req, user)) ?? (await Admin.http(cloud, req, user, ctx)),
+      http    : async (req, user) => (await Hooks.http(cloud, req)) ?? (await Access.http(cloud, req, user, ctx)) ?? (await Push.http(cloud, req, user)) ?? (await Remind.http(cloud, req, user)) ?? (await Pages.http(req, user)) ?? (await Senses.http(req, user)) ?? (await Hands.http(req, user)) ?? (await Offer.http(cloud, req, user)) ?? (await Heard.http(req, user)) ?? (await Todo.http(req, user)) ?? (await Admin.http(cloud, req, user, ctx)),
       start   : (worker, _mine, chats) => {
         ctx.chats = chats;
         usage.start(chats);
@@ -118,6 +121,7 @@ export namespace Elumem {
       db.exec(Night.SCHEMA);
       db.exec(Offer.SCHEMA);
       db.exec(Morning.SCHEMA);
+      db.exec(Hooks.SCHEMA);
       for (const [name, run] of STEPS) {
         if (db.query("select 1 from elumem_migrations where name = ?").get(name) === null) {
           run(db);

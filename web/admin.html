@@ -293,6 +293,16 @@ select.in { appearance: none; padding-right: 34px; background: var(--surface) ur
 .res .mono { color: var(--muted); }
 .src-url { padding: 10px 12px; border-radius: var(--r1); background: var(--well); border: 1px dashed var(--line-2); font-family: var(--mono); font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
 .src-url.none { font-family: var(--font); color: var(--muted); }
+.hook + .hook { border-top: 1px solid var(--line); }
+.hook .act b { display: inline; }
+.hook .act small { display: block; margin-top: 2px; }
+.hook .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.hook details { padding: 0 0 12px; }
+.hook summary { cursor: pointer; font-size: 13px; font-weight: 650; color: var(--accent-ink); }
+.hook .ev { padding: 10px 0 0; }
+.hook .ev small { color: var(--muted); font-size: 12px; }
+.hook .ev .said { margin-top: 4px; font-size: 13px; }
+.hook .ev .peek { margin-top: 6px; max-height: 160px; }
 .peek { margin: 10px 0 0; max-height: 280px; overflow: auto; padding: 12px; border-radius: var(--r1); background: var(--well); border: 1px solid var(--line); font: 12px/1.55 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .opt { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 16px 0; }
 .opt + .opt { border-top: 1px solid var(--line); }
@@ -1123,6 +1133,14 @@ function user_view(x) {
           <div class="lead" style="margin:0">Um endereço do seu sistema que devolve os dados dessa pessoa: vendas, lojas, números. O Elumem não lê em toda mensagem: busca quando ela pergunta do negócio ou antes de citar um número. Depois de salvo, só o começo do endereço aparece de novo (o site e o caminho); o que vem depois do "?", onde fica a chave, fica só no servidor.</div>
           <div class="row end" style="margin:0">${x.source ? `<button type="button" class="btn ghost sm" data-act="source-del">Remover</button>` : ""}<button class="btn primary sm">Salvar</button></div>
         </form></section>
+      <section class="card"><h3>Avisos de outros sistemas <span><button class="btn sm primary" data-act="hook-new">Novo endereço</button></span></h3>
+        <div class="lead" style="margin:0 0 4px">Um endereço para qualquer sistema que mande webhook: email, loja, pagamentos, formulário, o seu próprio sistema. O Elumem lê o que chega e decide se avisa essa pessoa agora (no chat e no celular), se guarda para pensar à noite ou se ignora, seguindo o que você escrever em "o que importa".</div>
+        ${(x.hooks || []).length ? x.hooks.map(hook_view).join("") : `<div class="lead" style="margin:0">Nenhum endereço ainda.</div>`}
+      </section>
+      <section class="card"><h3>Buscas agendadas <span><button class="btn sm primary" data-act="pull-new">Nova busca</button></span></h3>
+        <div class="lead" style="margin:0 0 4px">O contrário dos avisos: o Elumem vai buscar num endereço do seu sistema no horário que você escolher (a cada tantos minutos, todo dia, toda semana ou todo mês) e compara com a busca anterior. Uma busca frequente só vira aviso quando algo muda; uma diária, semanal ou mensal funciona como relatório. Depois disso segue como um aviso: o Elumem decide se fala com essa pessoa.</div>
+        ${(x.pulls || []).length ? x.pulls.map(pull_view).join("") : `<div class="lead" style="margin:0">Nenhuma busca ainda.</div>`}
+      </section>
       <section class="card danger-zone"><h3>Apagar usuário</h3>
         <div class="act" style="padding-top:0"><div><small>Apaga a conta, o chat e toda a memória dessa pessoa, para sempre. O histórico de custos fica, como "(apagado)".</small></div><button class="btn sm solid-danger" data-act="delete" ${String(u.id) === String(S.me.id) ? "disabled title=\"Você não pode apagar a si mesmo\"" : ""}>Apagar</button></div>
       </section>
@@ -1136,6 +1154,108 @@ function source_res(r, at) {
   return `<div class="res ${r.ok ? "ok" : "bad"}">${ic(r.ok ? "check" : "alert")}<span>${r.ok ? "Respondeu" : esc(r.error || "Falhou")}</span><span class="mono">${r.status ? "HTTP " + esc(r.status) + " · " : ""}${esc(kb(r.bytes))} · ${esc(F.int.format(r.ms || 0))} ms</span></div>`;
 }
 const source_peek = (r) => (r?.text ? `<pre class="peek" aria-label="O que o Elumem lê">${esc(r.text)}${r.text.length >= 1500 ? "\n…" : ""}</pre>` : "");
+
+// the addresses other systems tell Elumem through (Hooks.ts): each with
+// how it is handled and its last events
+const HOOK_MODE = { judge: "O Elumem decide", always: "Sempre avisa", night: "Só à noite" };
+const HOOK_STATE = { new: "esperando", judging: "sendo lido", told: "avisou", night: "guardou para a noite", skipped: "ignorou" };
+function hook_view(h) {
+  const seen = h.count ? F.int.format(h.count) + (h.count === 1 ? " aviso" : " avisos") + " · último " + ago(h.last) : "Nenhum aviso recebido ainda.";
+  const events = (h.events || []).map((e) => `<div class="ev"><small>${esc(ago(e.at))} · ${esc(HOOK_STATE[e.state] || e.state)}</small>${e.said ? `<div class="said">“${esc(e.said)}”</div>` : ""}<pre class="peek">${esc(e.text)}</pre></div>`).join("");
+  return `<div class="hook">
+    <div class="act"><div><b>${esc(h.name)}</b> <span class="badge acc">${esc(HOOK_MODE[h.mode] || h.mode)}</span>${h.secret ? ` <span class="badge ok">com segredo</span>` : ""}<small>${esc(seen)}</small>${h.note ? `<small>${esc(h.note)}</small>` : ""}</div>
+      <div class="acts"><button class="btn sm" data-act="hook-edit" data-h="${esc(h.id)}">Editar</button><button class="btn sm ghost" data-act="hook-rotate" data-h="${esc(h.id)}">Novo endereço</button><button class="btn sm ghost" data-act="hook-del" data-h="${esc(h.id)}">Apagar</button></div></div>
+    ${events ? `<details><summary>Últimos avisos</summary>${events}</details>` : ""}
+  </div>`;
+}
+
+function hook_form(h) {
+  const mode = h?.mode || "judge";
+  return modal(`
+    <h2>${h ? "Editar " + esc(h.name) : "Novo endereço de avisos"}</h2>
+    <p>${h ? "O endereço continua o mesmo." : "Você recebe o endereço na hora e cola no sistema que vai enviar os avisos, no campo de webhook."}</p>
+    <form class="stack" data-form="hook" data-h="${esc(h?.id ?? "")}">
+      <label class="field"><span>Nome</span><input class="in" name="name" required maxlength="60" placeholder="Email, Loja, Pagamentos…" value="${esc(h?.name || "")}" autofocus></label>
+      <label class="field"><span>O que importa</span><textarea class="in" name="note" rows="4" maxlength="600" placeholder="Ex.: Me avise de email de cliente ou de quem pede orçamento. Newsletter, recibo e aviso automático, não.">${esc(h?.note || "")}</textarea><small>Em poucas palavras, como você diria a um assistente. O Elumem usa isso para decidir o que vale avisar.</small></label>
+      <label class="field"><span>Quando chega um aviso</span><select class="in" name="mode">${[["judge", "O Elumem decide se avisa"], ["always", "Sempre avisar"], ["night", "Não avisar: só ler à noite"]].map(([v, l]) => `<option value="${v}"${v === mode ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+      <label class="field"><span>Segredo de assinatura <small style="color:var(--muted);font-weight:500">(opcional)</small></span><input class="in mono" name="secret" autocomplete="off" spellcheck="false" placeholder="${h?.secret ? "Guardado. Cole outro para trocar." : "whsec_… ou o segredo que o sistema mostrar"}"><small>Se o sistema assina o que envia, cole o segredo dele: o Elumem confere cada aviso e recusa o que vier sem a assinatura. Sem segredo, qualquer um que tenha o endereço consegue enviar.</small></label>
+      ${h?.secret ? `<label class="row" style="gap:10px;font-weight:600"><input type="checkbox" name="nosecret" style="accent-color:var(--accent);width:16px;height:16px"> Remover o segredo</label>` : ""}
+      <div class="row end" style="margin-top:8px"><button type="button" class="btn ghost" data-act="close-modal">Cancelar</button><button class="btn primary">${h ? "Salvar" : "Criar endereço"}</button></div>
+    </form>`, h ? "Editar endereço" : "Novo endereço de avisos");
+}
+
+// the systems Elumem reads on a schedule (Pulls.ts): each with when it
+// runs, how its last read went, its last events
+const PULL_DAYS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+function pull_when(e) {
+  if (!e) return "";
+  if (e.kind === "every") return "a cada " + (e.minutes % 60 === 0 ? e.minutes / 60 + " h" : e.minutes + " min");
+  if (e.kind === "day") return "todo dia às " + e.at;
+  if (e.kind === "week") return (e.day === 0 || e.day === 6 ? "todo " : "toda ") + PULL_DAYS[e.day] + " às " + e.at;
+  return "todo dia " + e.day + " do mês às " + e.at;
+}
+function pull_view(p) {
+  const ran = p.ran ? "Última busca " + ago(p.ran) : "Ainda não buscou";
+  const next = p.next ? " · próxima " + F.dt.format(p.next) : "";
+  const bad = p.fails ? `<div class="res bad">${ic("alert")}<span>${esc(p.error || "Falhou")}${p.fails > 1 ? " (" + p.fails + " vezes seguidas)" : ""}</span></div>` : "";
+  const events = (p.events || []).map((e) => `<div class="ev"><small>${esc(ago(e.at))} · ${esc(HOOK_STATE[e.state] || e.state)}</small>${e.said ? `<div class="said">“${esc(e.said)}”</div>` : ""}<pre class="peek">${esc(e.text)}</pre></div>`).join("");
+  return `<div class="hook">
+    <div class="act"><div><b>${esc(p.name)}</b> <span class="badge acc">${esc(pull_when(p.every))}</span> <span class="badge">${esc(HOOK_MODE[p.mode] || p.mode)}</span>
+      <small class="mono" style="overflow-wrap:anywhere">${esc(p.url)}</small>${p.heads.length ? `<small>Cabeçalhos: ${esc(p.heads.join(", "))}</small>` : ""}${p.note ? `<small>${esc(p.note)}</small>` : ""}<small>${esc(ran + next)}</small>${bad}</div>
+      <div class="acts"><button class="btn sm" data-act="pull-test" data-p="${esc(p.id)}">Testar</button><button class="btn sm" data-act="pull-run" data-p="${esc(p.id)}">Rodar agora</button><button class="btn sm ghost" data-act="pull-edit" data-p="${esc(p.id)}">Editar</button><button class="btn sm ghost" data-act="pull-del" data-p="${esc(p.id)}">Apagar</button></div></div>
+    <div id="pull-res-${esc(p.id)}"></div>
+    ${events ? `<details><summary>Últimos avisos</summary>${events}</details>` : ""}
+  </div>`;
+}
+
+function pull_form(p) {
+  const e = p?.every || { kind: "day", at: "08:00" };
+  const shown = (k) => (k.split(" ").includes(e.kind) ? "" : "hidden");
+  const mode = p?.mode || "judge";
+  const n = e.kind === "every" ? (e.minutes % 60 === 0 ? e.minutes / 60 : e.minutes) : 1;
+  const unit = e.kind === "every" && e.minutes % 60 !== 0 ? "1" : "60";
+  return modal(`
+    <h2>${p ? "Editar " + esc(p.name) : "Nova busca agendada"}</h2>
+    <p>O Elumem faz um GET no endereço, no horário escolhido e no fuso dessa pessoa.</p>
+    <form class="stack" data-form="pull" data-p="${esc(p?.id ?? "")}">
+      <label class="field"><span>Nome</span><input class="in" name="name" required maxlength="60" placeholder="Vendas, Pedidos, Estoque…" value="${esc(p?.name || "")}" autofocus></label>
+      <label class="field"><span>Endereço</span><input class="in mono" name="url" ${p ? "" : "required"} inputmode="url" autocomplete="off" spellcheck="false" maxlength="2000" placeholder="${p ? esc(p.url) + " (deixe vazio para manter)" : "https://seu-sistema.com.br/api/..."}"><small>Depois de salvo, só aparece o site e o caminho; o que vem depois do "?" fica só no servidor.</small></label>
+      <label class="field"><span>Cabeçalhos <small style="color:var(--muted);font-weight:500">(opcional, um por linha)</small></span><textarea class="in mono" name="heads" rows="3" autocomplete="off" spellcheck="false" placeholder="${p?.heads?.length ? "Guardados: " + esc(p.heads.join(", ")) + ". Escreva aqui para trocar todos." : "Authorization: Bearer sk_...&#10;X-Api-Key: ..."}"></textarea><small>Os valores ficam só no servidor: depois de salvos, o painel mostra só os nomes.</small></label>
+      ${p?.heads?.length ? `<label class="row" style="gap:10px;font-weight:600"><input type="checkbox" name="noheads" style="accent-color:var(--accent);width:16px;height:16px"> Remover os cabeçalhos</label>` : ""}
+      <div class="field"><span>Quando buscar</span>
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <select class="in" name="kind" style="width:auto">${[["every", "A cada"], ["day", "Todo dia"], ["week", "Toda semana"], ["month", "Todo mês"]].map(([v, l]) => `<option value="${v}"${v === e.kind ? " selected" : ""}>${l}</option>`).join("")}</select>
+          <span data-k="every" ${shown("every")}><input class="in num" name="n" type="number" min="1" max="10080" value="${esc(n)}" style="width:90px"> <select class="in" name="unit" style="width:auto"><option value="1"${unit === "1" ? " selected" : ""}>minutos</option><option value="60"${unit === "60" ? " selected" : ""}>horas</option></select></span>
+          <select class="in" name="wday" data-k="week" ${shown("week")} style="width:auto">${PULL_DAYS.map((d, i) => `<option value="${i}"${e.kind === "week" && e.day === i ? " selected" : ""}>${d}</option>`).join("")}</select>
+          <span data-k="month" ${shown("month")}>dia <input class="in num" name="mday" type="number" min="1" max="31" value="${esc(e.kind === "month" ? e.day : 1)}" style="width:72px"></span>
+          <span data-k="day week month" ${shown("day week month")}>às <input class="in" name="at" type="time" value="${esc(e.at || "08:00")}" style="width:auto"></span>
+        </div><small>A cada: no mínimo 15 minutos, e só vira aviso quando algo muda. Todo dia, semana ou mês: sempre lê, como um relatório.</small></div>
+      <label class="field"><span>O que importa</span><textarea class="in" name="note" rows="3" maxlength="600" placeholder="Ex.: Me avise se as vendas do dia ficarem 20% abaixo da média ou se uma loja fechar fora do horário.">${esc(p?.note || "")}</textarea></label>
+      <label class="field"><span>Depois de buscar</span><select class="in" name="mode">${[["judge", "O Elumem decide se avisa"], ["always", "Sempre avisar"], ["night", "Não avisar: só ler à noite"]].map(([v, l]) => `<option value="${v}"${v === mode ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+      <div class="row end" style="margin-top:8px"><button type="button" class="btn ghost" data-act="close-modal">Cancelar</button><button class="btn primary">${p ? "Salvar" : "Criar busca"}</button></div>
+    </form>`, p ? "Editar busca" : "Nova busca agendada");
+}
+
+// a new address, shown once: the page makes it of the server's path
+function show_hook_url(name, path) {
+  const url = location.origin + path;
+  const m = modal(`
+    <h2>Endereço de ${esc(name)}</h2>
+    <p>Cole no sistema que vai enviar os avisos, no campo de webhook (método POST). Ele aparece só agora: se perder, gere um novo.</p>
+    <div class="src-url">${esc(url)}</div>
+    <div class="row end" style="margin-top:16px"><button class="btn primary" data-copy="${esc(url)}" autofocus>${ic("copy")}Copiar endereço</button></div>`, "Endereço de avisos");
+  m.box.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-copy]");
+    if (!b) return;
+    try {
+      await navigator.clipboard.writeText(b.dataset.copy);
+      toast("Copiado.");
+    } catch {
+      toast("Não deu para copiar; selecione o texto.", "bad");
+    }
+  });
+  return m;
+}
 
 function usage_view(x) {
   const T = x.usage?.[S.period] || {};
@@ -1522,6 +1642,37 @@ const ACT = {
     $("#src-res", d.box).innerHTML = source_res(r);
     $("#src-peek", d.box).innerHTML = source_peek(r);
   }),
+  "pull-new": () => pull_form(null),
+  "pull-edit": (b) => pull_form((S.detail.pulls || []).find((p) => String(p.id) === b.dataset.p)),
+  "pull-test": async (b) => busy(b, async () => {
+    const d = S.drawer_item;
+    const r = await api("/api/admin/users/" + encodeURIComponent(d.uid) + "/pulls/test", { pull: +b.dataset.p });
+    if (S.drawer_item !== d) return;
+    const box = $("#pull-res-" + b.dataset.p, d.box);
+    if (box) box.innerHTML = source_res(r) + source_peek(r);
+  }),
+  "pull-run": async (b) => busy(b, async () => {
+    const out = await user_post("/pulls/run", { pull: +b.dataset.p }, null);
+    const said = { event: "Buscou e passou para o Elumem decidir se avisa.", same: "Buscou: nada mudou desde a última busca.", first: "Primeira busca guardada: as próximas são comparadas com ela.", failed: "A busca falhou: " + (out.pull?.error || "veja o erro no cartão."), gone: "A busca não existe mais." }[out.came];
+    toast(said || "Feito.", out.came === "failed" ? "bad" : "ok");
+  }),
+  "pull-del": async (b) => {
+    const p = (S.detail.pulls || []).find((x) => String(x.id) === b.dataset.p);
+    if (!p || !(await confirm_box({ title: "Apagar " + p.name + "?", body: "O Elumem para de buscar nesse endereço, e os avisos guardados dele são apagados.", ok: "Apagar", danger: true }))) return;
+    await busy(b, () => user_post("/pulls/delete", { pull: p.id }, "Busca apagada."));
+  },
+  "hook-new": () => hook_form(null),
+  "hook-edit": (b) => hook_form((S.detail.hooks || []).find((h) => String(h.id) === b.dataset.h)),
+  "hook-rotate": async (b) => {
+    const h = (S.detail.hooks || []).find((x) => String(x.id) === b.dataset.h);
+    if (!h || !(await confirm_box({ title: "Gerar um endereço novo?", body: "O endereço atual de <b>" + esc(h.name) + "</b> para de funcionar na hora. Você precisa colar o novo no sistema que envia os avisos.", ok: "Gerar novo" }))) return;
+    await busy(b, async () => { const out = await user_post("/hooks/rotate", { hook: h.id }, null); show_hook_url(h.name, out.path); });
+  },
+  "hook-del": async (b) => {
+    const h = (S.detail.hooks || []).find((x) => String(x.id) === b.dataset.h);
+    if (!h || !(await confirm_box({ title: "Apagar " + h.name + "?", body: "O endereço para de funcionar e os avisos guardados dele são apagados.", ok: "Apagar", danger: true }))) return;
+    await busy(b, () => user_post("/hooks/delete", { hook: h.id }, "Endereço apagado."));
+  },
   "source-del": async (b) => {
     if (!(await confirm_box({ title: "Remover a fonte de dados?", body: "O Elumem deixa de ler os dados do seu sistema sobre " + esc(display(S.detail.user)) + ". O endereço é apagado do servidor.", ok: "Remover", danger: true }))) return;
     delete S.src_test?.[S.drawer_item.uid];
@@ -1620,6 +1771,43 @@ const FORM = {
   },
   profile: async (f) => { await user_post("", { name: f.name.value.trim(), note: f.note.value.trim() }, "Salvo."); },
   brief: async (f) => { await user_post("/brief", { text: f.text.value }, f.text.value.trim() === "" ? "Texto apagado." : "Salvo. Vale a partir da próxima mensagem."); },
+  pull: async (f) => {
+    const kind = f.kind.value;
+    const every = kind === "every" ? { kind, minutes: Math.round(+f.n.value * +f.unit.value) } : kind === "day" ? { kind, at: f.at.value } : kind === "week" ? { kind, day: +f.wday.value, at: f.at.value } : { kind, day: +f.mday.value, at: f.at.value };
+    const body = { name: f.name.value.trim(), note: f.note.value.trim(), mode: f.mode.value, every };
+    const url = f.url.value.trim();
+    if (url) body.url = url;
+    if (f.noheads?.checked) body.headers = null;
+    else if (f.heads.value.trim()) {
+      const heads = {};
+      for (const line of f.heads.value.split("\n").map((l) => l.trim()).filter(Boolean)) {
+        const at = line.indexOf(":");
+        if (at < 1) return toast("Cabeçalho sem \":\" em \"" + line.slice(0, 40) + "\". Use Nome: valor.", "bad");
+        heads[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+      }
+      body.headers = heads;
+    }
+    if (f.dataset.p) {
+      await user_post("/pulls/edit", { ...body, pull: +f.dataset.p }, "Salvo.");
+    } else {
+      await user_post("/pulls", body, "Busca criada. Use \"Testar\" para ver o que o Elumem lê.");
+    }
+    close_layer();
+  },
+  hook: async (f) => {
+    const body = { name: f.name.value.trim(), note: f.note.value.trim(), mode: f.mode.value };
+    const secret = f.secret.value.trim();
+    if (f.nosecret?.checked) body.secret = null;
+    else if (secret) body.secret = secret;
+    if (f.dataset.h) {
+      await user_post("/hooks/edit", { ...body, hook: +f.dataset.h }, "Salvo.");
+      close_layer();
+      return;
+    }
+    const out = await user_post("/hooks", body, null);
+    close_layer();
+    show_hook_url(out.hook.name, out.path);
+  },
   source: async (f) => {
     const url = f.url.value.trim();
     if (!url) return toast("Cole o endereço primeiro.", "bad");
@@ -1723,6 +1911,13 @@ document.addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = f.querySelector("button:not([type=button])");
   await busy(btn, () => FORM[f.dataset.form](f));
+});
+
+// a scheduled read's form: the fields of the kind of time chosen
+document.addEventListener("change", (e) => {
+  const f = e.target.closest('[data-form="pull"]');
+  if (!f || e.target.name !== "kind") return;
+  for (const el of f.querySelectorAll("[data-k]")) el.hidden = !el.dataset.k.split(" ").includes(e.target.value);
 });
 
 document.addEventListener("input", (e) => {
@@ -1885,6 +2080,27 @@ async function mock(path, body) {
   if (p === "/api/admin/overview") return MDB.overview(+new URLSearchParams(qs).get("days") || 30);
   if (p === "/api/admin/users" && !body) return { default_limit_micros: MDB.settings.limit ?? -1, users: MDB.users };
   if (p === "/api/admin/users") return { user: { ...MDB.users[1], id: "9", login: body.login, name: body.name }, code: { code: "R4TW-8NJ2", expires: Date.now() + 7 * 864e5 } };
+  const hk = p.match(/^\/api\/admin\/users\/(\w+)\/hooks(\/\w+)?$/);
+  if (hk) {
+    const list = (MDB.hooks[hk[1]] ??= []);
+    const token = "/api/hook/" + Array.from({ length: 32 }, () => "abcdefghijkmnpqrstuvwxyz23456789"[Math.floor(Math.random() * 32)]).join("");
+    if (!hk[2]) { const h = { id: Date.now() % 1e6, user: hk[1], name: body.name, note: body.note || "", mode: body.mode || "judge", secret: !!body.secret, made: Date.now(), last: null, count: 0, events: [] }; list.push(h); return { hook: h, path: token }; }
+    const h = list.find((x) => x.id === body.hook);
+    if (hk[2] === "/edit") { Object.assign(h, { name: body.name, note: body.note, mode: body.mode }, body.secret !== undefined ? { secret: !!body.secret } : {}); return { hook: h }; }
+    if (hk[2] === "/rotate") return { hook: h, path: token };
+    if (hk[2] === "/delete") { list.splice(list.indexOf(h), 1); return { ok: true }; }
+  }
+  const pl = p.match(/^\/api\/admin\/users\/(\w+)\/pulls(\/\w+)?$/);
+  if (pl) {
+    const list = (MDB.pulls[pl[1]] ??= []);
+    const masked = (u) => String(u || "").replace(/([?&][^=&#]+)=[^&#]*/g, "$1=•••");
+    if (!pl[2]) { const x = { id: Date.now() % 1e6, user: pl[1], name: body.name, note: body.note || "", mode: body.mode || "judge", url: masked(body.url), host: new URL(body.url).host, heads: Object.keys(body.headers || {}), every: body.every, next: Date.now() + 36e5, ran: null, fails: 0, error: null, made: Date.now(), last: null, count: 0, events: [] }; list.push(x); return { pull: x }; }
+    const x = list.find((y) => y.id === body.pull);
+    if (pl[2] === "/edit") { Object.assign(x, { name: body.name, note: body.note, mode: body.mode, every: body.every }, body.url ? { url: masked(body.url) } : {}, body.headers !== undefined ? { heads: Object.keys(body.headers || {}) } : {}); return { pull: x }; }
+    if (pl[2] === "/test") return { ok: true, status: 200, bytes: 32871, ms: 412, error: null, text: MOCK_SOURCE };
+    if (pl[2] === "/run") { x.ran = Date.now(); return { came: "event", pull: x }; }
+    if (pl[2] === "/delete") { list.splice(list.indexOf(x), 1); return { ok: true }; }
+  }
   if (m && m[2] === "/code") return { code: "K7QM-4XP9", expires: Date.now() + 7 * 864e5 };
   if (m && m[2] === "/revoke") return { revoked: 1 };
   const st = p.match(/^\/api\/admin\/users\/(\w+)\/source\/test$/);
@@ -1971,6 +2187,19 @@ function mock_db() {
     }),
     briefs: {},
     sources: { "2": "https://croc-lojas.test/integracoes/usuarios/00000000-0000-7000-8000-000000000001/resumo?secret=•••" },
+    pulls: { "2": [
+      { id: 7, user: "2", name: "Vendas", note: "Me avise se as vendas do dia ficarem 20% abaixo da média ou se uma loja fechar fora do horário.", mode: "judge", url: "https://croc-lojas.test/integracoes/resumo?secret=•••", host: "croc-lojas.test", heads: ["Authorization"], every: { kind: "day", at: "08:00" }, next: now + 14 * 3600e3, ran: now - 10 * 3600e3, fails: 0, error: null, made: now - 5 * DAY, last: now - 10 * 3600e3, count: 5, events: [
+        { at: now - 10 * 3600e3, state: "told", said: "Ontem as lojas venderam R$ 49,6 mil, 12% abaixo da terça anterior; Sorocaba ficou fechada à tarde.", text: "Read from croc-lojas.test, every day at 08:00. What changed since its last read...\n- yesterday: 56330.10 | 1201\n+ yesterday: 49657.39 | 1063" },
+      ] },
+      { id: 8, user: "2", name: "Pedido 42", note: "", mode: "always", url: "https://croc-lojas.test/api/pedidos/42", host: "croc-lojas.test", heads: [], every: { kind: "every", minutes: 15 }, next: now + 9 * M, ran: now - 6 * M, fails: 2, error: "O sistema não respondeu a tempo.", made: now - DAY, last: null, count: 0, events: [] },
+    ] },
+    hooks: { "1": [
+      { id: 1, user: "1", name: "Email", note: "Me avise de email de cliente ou de quem pede orçamento. Newsletter e recibo, não.", mode: "judge", secret: true, made: now - 9 * DAY, last: now - 42 * M, count: 37, events: [
+        { at: now - 42 * M, state: "told", said: "Chegou email da Marina (Padaria Sol) pedindo orçamento de 200 salgados para sexta.", text: "x-event: email.received\nfrom: Marina <marina@padariasol.test>\nsubject: Orçamento para sexta\ntext: Oi Paulo, conseguem 200 salgados para sexta às 10h?" },
+        { at: now - 3 * 3600e3, state: "skipped", said: null, text: "from: news@loja.test\nsubject: As ofertas da semana chegaram" },
+      ] },
+      { id: 2, user: "1", name: "Pagamentos", note: "Pagamento recusado ou estornado sempre. Pagamento aprovado só no resumo da noite.", mode: "judge", secret: false, made: now - 2 * DAY, last: null, count: 0, events: [] },
+    ] },
     detail: (id) => {
       const x = users.find((y) => y.id === id), f = x.month_micros / (tot.micros || 1);
       const sc = (t) => Object.fromEntries(Object.entries(t).map(([k, v]) => [k, Math.round(v * f)]));
@@ -1985,6 +2214,8 @@ function mock_db() {
         brief_max: 6000,
         source: MDB.sources[id] ?? null,
         source_at: id === "2" && MDB.sources[id] ? now - 3 * 3600e3 : null,
+        hooks: MDB.hooks[id] ?? [],
+        pulls: MDB.pulls[id] ?? [],
       };
     },
   };

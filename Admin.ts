@@ -12,7 +12,11 @@
 // Users are Access's (members, codes, sessions), usage the ledger's
 // aggregates (Usage.ts, BRT months), the provider, keys and models
 // Settings' (a secret leaves only masked), push Push's, what Elumem is
-// told of a user Brief's and Source's (an address leaves only masked).
+// told of a user Brief's and Source's (an address leaves only masked),
+// the addresses other systems tell of a user through Hooks' (a token
+// leaves once, as it is made, and a secret never), and the systems Elumem
+// reads on a schedule Pulls' (an address leaves only masked, headers only
+// by their names).
 // A change to a user (blocked, limit) or to the default limit is told to
 // the gate (ctx.usage.invalidate), so it acts on the next request and a
 // block stops a running turn. A revoke ends sessions (triggers drop their info
@@ -29,6 +33,8 @@ import type { Totals } from "./Usage.ts";
 import { Access } from "./Access.ts";
 import { Billing } from "./Billing.ts";
 import { Brief } from "./Brief.ts";
+import { Hooks } from "./Hooks.ts";
+import { Pulls } from "./Pulls.ts";
 import { Cloud, type User } from "./Cloud.ts";
 import { Provider } from "./Provider.ts";
 import { Push } from "./Push.ts";
@@ -119,6 +125,15 @@ const ROUTES: Route[] = [
   ["POST", /^users\/([1-9]\d{0,14})\/brief$/,  (x) => admin_brief(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/source$/, (x) => admin_source(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/source\/test$/, (x) => admin_source_test(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/hooks$/,        (x) => admin_hook_add(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/hooks\/edit$/,   (x) => admin_hook_edit(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/hooks\/rotate$/, (x) => admin_hook_rotate(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/hooks\/delete$/, (x) => admin_hook_delete(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/pulls$/,        (x) => admin_pull_add(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/pulls\/edit$/,   (x) => admin_pull_edit(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/pulls\/test$/,   (x) => admin_pull_test(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/pulls\/run$/,    (x) => admin_pull_run(x)],
+  ["POST", /^users\/([1-9]\d{0,14})\/pulls\/delete$/, (x) => admin_pull_delete(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/code$/,   (x) => admin_code(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/revoke$/, (x) => admin_revoke(x)],
   ["POST", /^users\/([1-9]\d{0,14})\/delete$/, (x) => admin_delete(x)],
@@ -319,6 +334,8 @@ function admin_user(x: Call): Response {
     brief_max: Brief.MAX,
     source   : Source.mask(Source.load(Source.dir(x.id))) || null,
     source_at: Source.last(Source.dir(x.id)),
+    hooks    : Hooks.list(x.cloud, x.id),
+    pulls    : Pulls.list(x.cloud, x.id),
   });
 }
 
@@ -384,6 +401,116 @@ async function admin_source_test(x: Call): Promise<Response> {
   }
   const got = await Source.test(Source.dir(m.id), Remind.zone(x.cloud, m.id));
   return got === null ? admin_error(400, "Nenhuma fonte de dados definida para esta pessoa.") : admin_json(got);
+}
+
+// an address another system tells Elumem of a user through (Hooks.ts):
+// made, with its token this once (the page makes the address of it)
+function admin_hook_add(x: Call): Response {
+  const m = Access.member(x.cloud, x.id);
+  if (m === null) {
+    return admin_error(404, UNKNOWN);
+  }
+  const made = Hooks.add(x.cloud, m.id, x.body);
+  if (typeof made === "string") {
+    return admin_error(400, made);
+  }
+  Admin.log(x.cloud.db, x.me.login, "criou o endereço de avisos " + Hooks.label(made.hook) + " de " + m.login);
+  return admin_json({ hook: made.hook, path: "/api/hook/" + made.token });
+}
+
+// its name, words, mode or secret changed
+function admin_hook_edit(x: Call): Response {
+  const m = Access.member(x.cloud, x.id);
+  if (m === null) {
+    return admin_error(404, UNKNOWN);
+  }
+  const hook = Hooks.edit(x.cloud, m.id, x.body.hook, x.body);
+  if (typeof hook === "string") {
+    return admin_error(hook === "Endereço não encontrado." ? 404 : 400, hook);
+  }
+  const what = x.body.secret === undefined ? "" : hook.secret ? " (segredo trocado)" : " (sem segredo)";
+  Admin.log(x.cloud.db, x.me.login, "mudou o endereço de avisos " + Hooks.label(hook) + " de " + m.login + what);
+  return admin_json({ hook });
+}
+
+// a new token: the old address stops at once
+function admin_hook_rotate(x: Call): Response {
+  const m = Access.member(x.cloud, x.id);
+  const hook = m === null ? null : Hooks.get(x.cloud, m.id, x.body.hook);
+  const token = m === null ? null : Hooks.rotate(x.cloud, m.id, x.body.hook);
+  if (m === null || hook === null || token === null) {
+    return admin_error(404, m === null ? UNKNOWN : "Endereço não encontrado.");
+  }
+  Admin.log(x.cloud.db, x.me.login, "gerou um endereço novo para os avisos " + Hooks.label(hook) + " de " + m.login);
+  return admin_json({ hook, path: "/api/hook/" + token });
+}
+
+function admin_hook_delete(x: Call): Response {
+  const m = Access.member(x.cloud, x.id);
+  const hook = m === null ? null : Hooks.get(x.cloud, m.id, x.body.hook);
+  if (m === null || hook === null || !Hooks.remove(x.cloud, m.id, hook.id)) {
+    return admin_error(404, m === null ? UNKNOWN : "Endereço não encontrado.");
+  }
+  Admin.log(x.cloud.db, x.me.login, "apagou o endereço de avisos " + Hooks.label(hook) + " de " + m.login);
+  return admin_json({ ok: true });
+}
+
+// a system Elumem reads on a schedule (Pulls.ts): made; the address
+// answers, and logs, only masked, its headers only by name
+function admin_pull_add(x: Call): Response {
+  const m = Access.member(x.cloud, x.id);
+  if (m === null) {
+    return admin_error(404, UNKNOWN);
+  }
+  const pull = Pulls.add(x.cloud, m.id, x.body);
+  if (typeof pull === "string") {
+    return admin_error(400, pull);
+  }
+  Admin.log(x.cloud.db, x.me.login, "criou a busca agendada " + Pulls.label(pull) + " de " + m.login);
+  return admin_json({ pull });
+}
+
+function admin_pull_edit(x: Call): Response {
+  const m = Access.member(x.cloud, x.id);
+  if (m === null) {
+    return admin_error(404, UNKNOWN);
+  }
+  const pull = Pulls.edit(x.cloud, m.id, x.body.pull, x.body);
+  if (typeof pull === "string") {
+    return admin_error(pull === "Busca não encontrada." ? 404 : 400, pull);
+  }
+  const what = x.body.headers === undefined ? "" : pull.heads.length === 0 ? " (sem cabeçalhos)" : " (cabeçalhos trocados)";
+  Admin.log(x.cloud.db, x.me.login, "mudou a busca agendada " + Pulls.label(pull) + " de " + m.login + what);
+  return admin_json({ pull });
+}
+
+// a read now that changes nothing: how it answered, what the model reads
+async function admin_pull_test(x: Call): Promise<Response> {
+  const m = Access.member(x.cloud, x.id);
+  const got = m === null ? null : await Pulls.test(x.cloud, m.id, x.body.pull);
+  return got === null ? admin_error(404, m === null ? UNKNOWN : "Busca não encontrada.") : admin_json(got);
+}
+
+// a read now, as if its time came: it may make an event, judged and told
+async function admin_pull_run(x: Call): Promise<Response> {
+  const m = Access.member(x.cloud, x.id);
+  const pull = m === null ? null : Pulls.get(x.cloud, m.id, x.body.pull);
+  if (m === null || pull === null) {
+    return admin_error(404, m === null ? UNKNOWN : "Busca não encontrada.");
+  }
+  const came = await Pulls.run(x.cloud, pull.id);
+  Admin.log(x.cloud.db, x.me.login, "rodou agora a busca agendada " + Pulls.label(pull) + " de " + m.login);
+  return admin_json({ came, pull: Pulls.get(x.cloud, m.id, pull.id) });
+}
+
+function admin_pull_delete(x: Call): Response {
+  const m = Access.member(x.cloud, x.id);
+  const pull = m === null ? null : Pulls.get(x.cloud, m.id, x.body.pull);
+  if (m === null || pull === null || !Pulls.remove(x.cloud, m.id, pull.id)) {
+    return admin_error(404, m === null ? UNKNOWN : "Busca não encontrada.");
+  }
+  Admin.log(x.cloud.db, x.me.login, "apagou a busca agendada " + Pulls.label(pull) + " de " + m.login);
+  return admin_json({ ok: true });
 }
 
 function admin_code(x: Call): Response {

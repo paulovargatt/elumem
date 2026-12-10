@@ -36,11 +36,11 @@ import { Disk } from "./Disk.ts";
 // =====
 
 // what a fetch got: the answer's text for the model, or why not (WHY)
-type Got =
+export type Got =
   | { ok: true; status: number; bytes: number; ms: number; text: string }
   | { ok: false; status: number | null; bytes: number; ms: number; why: Why };
 
-type Why = "time" | "status" | "big" | "reach" | "hops" | "kind";
+export type Why = "time" | "status" | "big" | "reach" | "hops" | "kind";
 
 // a good read: when, the host, the text
 type Read = { at: number; host: string; text: string };
@@ -209,6 +209,22 @@ export namespace Source {
     };
   }
 
+  // a GET of `url` with `headers` (a scheduled read's: Pulls.ts), as the
+  // tool's is: its limits, its redirects within http(s), its answer as
+  // the model reads it, with what the address and the headers' values
+  // hide hidden in it; never throws, and nothing it says holds either
+  export function get(url: string, headers: Record<string, string> = {}): Promise<Got> {
+    return source_get(url, headers);
+  }
+
+  // why a fetch failed, to the admin (pt-BR) and to the model (English)
+  export function why(got: Got & { ok: false }): [string, string] {
+    if (got.why === "status") {
+      return ["respondeu com erro (HTTP " + got.status + ")", "it answered HTTP " + got.status];
+    }
+    return [WHY[got.why][1], got.why === "time" ? "it took over " + LIMITS.wait / 1000 + " s" : WHY[got.why][0]];
+  }
+
   // an answer's body as the model reads it: JSON as short indented lines
   // (nulls, empty strings and empty lists or objects left out; false
   // and 0 kept), any other text as it is; cut at GIVE bytes
@@ -347,7 +363,7 @@ function source_pull(dir: string, url: string): Promise<Got> {
 // a GET of at most WAIT, its redirects followed by hand (each within
 // http(s): no file:, data: or socket), its answer read up to READ bytes;
 // never throws, and nothing it says holds the address
-async function source_get(url: string): Promise<Got> {
+async function source_get(url: string, more: Record<string, string> = {}): Promise<Got> {
   const start = performance.now();
   const ms = () => Math.round(performance.now() - start);
   const fail = (why: Why, status: number | null = null, bytes = 0): Got => ({ ok: false, status, bytes, ms: ms(), why });
@@ -356,7 +372,10 @@ async function source_get(url: string): Promise<Got> {
     let at = new URL(url);
     const went = [at];
     for (let hop = 0; ; hop++) {
-      const res = await fetch(at, { redirect: "manual", signal, headers: { accept: "application/json, text/plain;q=0.9, */*;q=0.5", "user-agent": "Elumem" } });
+      // the headers go only where the address is: a redirect elsewhere
+      // never carries them (they may be a key)
+      const own = at.origin === went[0].origin ? more : {};
+      const res = await fetch(at, { redirect: "manual", signal, headers: { accept: "application/json, text/plain;q=0.9, */*;q=0.5", "user-agent": "Elumem", ...own } });
       const to = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && to !== null) {
         await res.body?.cancel().catch(() => {});
@@ -398,7 +417,7 @@ async function source_get(url: string): Promise<Got> {
       }
       // what the address hides, if the answer says it back (a link to
       // itself, an echo), hidden in it too: before it is read and after
-      const hide = source_hide(went);
+      const hide = [...new Set([...source_hide(went), ...Object.values(more).map((v) => v.trim()).filter((v) => v.length >= 6)])].sort((a, b) => b.length - a.length);
       const body = source_scrub(new TextDecoder().decode(Buffer.concat(chunks)), hide);
       return { ok: true, status: res.status, bytes, ms: ms(), text: source_scrub(Source.text(body, type), hide) };
     }
